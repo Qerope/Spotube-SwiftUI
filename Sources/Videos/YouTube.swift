@@ -24,6 +24,7 @@ struct YTChannel: Codable, Hashable, Identifiable {
 
 struct YTStream {
     var url: URL
+    var headers: [String: String] = [:]   // progressive fallback only (HLS needs none)
     var title: String
     var channel: String
     var channelId: String?
@@ -38,8 +39,8 @@ struct YTPage<T> { var items: [T]; var continuation: String? }
 enum YouTube {
     private static let key = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8"   // public InnerTube key (also in yt-dlp)
     private static let web: [String: Any] = ["clientName": "WEB", "clientVersion": "2.20260708.00.00", "hl": "en", "gl": "US"]
-    private static let safariUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
-    private static let session: URLSession = {
+    fileprivate static let safariUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+    fileprivate static let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 15
         c.httpCookieStorage = nil; c.httpShouldSetCookies = false
@@ -97,36 +98,123 @@ enum YouTube {
 
     // MARK: Playback
 
-    /// An HLS stream AVPlayer plays as-is. iOS client first (SmartTube's primary), then visionOS (yt-dlp's JS-less client).
+    /// YouTube's visitor session (from youtube.com). Without it the player API answers most requests with
+    /// "Sign in to confirm you're not a bot"; with it the visionOS client returns HLS for almost everything.
+    private actor Visitor {
+        private var id: String? = UserDefaults.standard.string(forKey: "yt.visitor")
+        private var at = UserDefaults.standard.double(forKey: "yt.visitorAt")
+        func get(fresh: Bool) async -> String? {
+            if !fresh, let id, Date().timeIntervalSince1970 - at < 6 * 3600 { return id }
+            var r = URLRequest(url: URL(string: "https://www.youtube.com/")!)
+            r.setValue(YouTube.safariUA, forHTTPHeaderField: "User-Agent")
+            r.setValue("SOCS=CAI", forHTTPHeaderField: "Cookie")   // skip the EU consent page
+            guard let (d, _) = try? await YouTube.session.data(for: r), let html = String(data: d, encoding: .utf8),
+                  let m = html.firstMatch(of: /"VISITOR_DATA":"([^"]+)"/) else { return id }
+            id = String(m.1); at = Date().timeIntervalSince1970
+            UserDefaults.standard.set(id, forKey: "yt.visitor"); UserDefaults.standard.set(at, forKey: "yt.visitorAt")
+            return id
+        }
+    }
+    private static let visitor = Visitor()
+
+    /// Something AVPlayer plays as-is, SmartTube-style: HLS from the visionOS client (yt-dlp's JS-less client), then
+    /// the iOS client, then a 360p MP4 from the Android VR client. A bot check gets one retry with a new visitor session.
     static func stream(_ id: String) async throws -> YTStream {
         let os = ProcessInfo.processInfo.operatingSystemVersion
         let osv = "\(os.majorVersion).\(os.minorVersion)"
         let iosUA = "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS \(osv.replacingOccurrences(of: ".", with: "_")) like Mac OS X;)"
+        let vrUA = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
         let clients: [(url: String, client: [String: Any], headers: [String: String])] = [
-            ("https://youtubei.googleapis.com/youtubei/v1/player?key=\(key)",
-             ["clientName": "iOS", "clientVersion": "21.26.4", "deviceMake": "Apple", "deviceModel": "iPhone16,2",
-              "osName": "iPhone", "osVersion": osv, "hl": "en", "gl": "US"],
-             ["User-Agent": iosUA, "X-YouTube-Client-Name": "5", "X-YouTube-Client-Version": "21.26.4"]),
             ("https://www.youtube.com/youtubei/v1/player?key=\(key)&prettyPrint=false",
              ["clientName": "VISIONOS", "clientVersion": "1.02", "deviceMake": "Apple", "deviceModel": "RealityDevice17,1",
               "userAgent": safariUA, "osName": "visionOS", "osVersion": "26.5.23O471"],
              ["User-Agent": safariUA, "Origin": "https://www.youtube.com", "X-YouTube-Client-Name": "101", "X-YouTube-Client-Version": "1.02"]),
+            ("https://youtubei.googleapis.com/youtubei/v1/player?key=\(key)",
+             ["clientName": "iOS", "clientVersion": "21.26.4", "deviceMake": "Apple", "deviceModel": "iPhone16,2",
+              "osName": "iPhone", "osVersion": osv, "hl": "en", "gl": "US"],
+             ["User-Agent": iosUA, "X-YouTube-Client-Name": "5", "X-YouTube-Client-Version": "21.26.4"]),
+            ("https://www.youtube.com/youtubei/v1/player?key=AIzaSyDCU8mBbAkSfXX4txZFpEpPEBoAOUMCxkU&prettyPrint=false",
+             ["clientName": "ANDROID_VR", "clientVersion": "1.65.10", "deviceMake": "Oculus", "deviceModel": "Quest 3",
+              "androidSdkVersion": 32, "userAgent": vrUA, "osName": "Android", "osVersion": "12L"],
+             ["User-Agent": vrUA, "Origin": "https://www.youtube.com", "X-YouTube-Client-Name": "28", "X-YouTube-Client-Version": "1.65.10"]),
         ]
         var reason = "This video can't be played"
-        for c in clients {
-            let body: [String: Any] = ["context": ["client": c.client], "videoId": id, "racyCheckOk": true, "contentCheckOk": true,
-                                       "playbackContext": ["contentPlaybackContext": ["html5Preference": "HTML5_PREF_WANTS"]]]
-            guard let j = try? await post(c.url, body, headers: c.headers) else { continue }
-            let ps = j["playabilityStatus"] as? [String: Any]
-            if let r = ps?["reason"] as? String { reason = r }
-            guard let hls = (j["streamingData"] as? [String: Any])?["hlsManifestUrl"] as? String, let u = URL(string: hls),
-                  let d = j["videoDetails"] as? [String: Any] else { continue }
-            return YTStream(url: u, title: d["title"] as? String ?? "", channel: d["author"] as? String ?? "",
-                            channelId: d["channelId"] as? String, description: d["shortDescription"] as? String ?? "",
-                            views: Int(d["viewCount"] as? String ?? ""), length: Double(d["lengthSeconds"] as? String ?? ""),
-                            live: d["isLiveContent"] as? Bool == true && d["isLive"] as? Bool == true)
+        for fresh in [false, true] {
+            let vd = await visitor.get(fresh: fresh)
+            var botCheck = false
+            for c in clients {
+                var client = c.client, headers = c.headers
+                if let vd { client["visitorData"] = vd; headers["X-Goog-Visitor-Id"] = vd }
+                let body: [String: Any] = ["context": ["client": client], "videoId": id, "racyCheckOk": true, "contentCheckOk": true,
+                                           "playbackContext": ["contentPlaybackContext": ["html5Preference": "HTML5_PREF_WANTS"]]]
+                guard let j = try? await post(c.url, body, headers: headers) else { continue }
+                let ps = j["playabilityStatus"] as? [String: Any]
+                if let r = ps?["reason"] as? String { reason = r; if ps?["status"] as? String == "LOGIN_REQUIRED" { botCheck = true } }
+                guard let d = j["videoDetails"] as? [String: Any], let sd = j["streamingData"] as? [String: Any] else { continue }
+                var url: URL?, streamHeaders: [String: String] = [:]
+                if let hls = sd["hlsManifestUrl"] as? String { url = URL(string: hls) }
+                else if let muxed = (sd["formats"] as? [[String: Any]])?.last(where: { $0["url"] != nil })?["url"] as? String {
+                    url = URL(string: muxed); streamHeaders = ["User-Agent": headers["User-Agent"] ?? safariUA]
+                }
+                guard let url else { continue }
+                return YTStream(url: url, headers: streamHeaders, title: d["title"] as? String ?? "", channel: d["author"] as? String ?? "",
+                                channelId: d["channelId"] as? String, description: d["shortDescription"] as? String ?? "",
+                                views: Int(d["viewCount"] as? String ?? ""), length: Double(d["lengthSeconds"] as? String ?? ""),
+                                live: d["isLive"] as? Bool == true)
+            }
+            if !botCheck { break }
         }
         throw Failure(errorDescription: reason)
+    }
+
+    // MARK: Your account (Google sign-in; YouTube's TV client, like SmartTube)
+
+    private static let tvClient: [String: Any] = ["clientName": "TVHTML5", "clientVersion": "7.20260707.07.00", "hl": "en", "gl": "US"]
+
+    private static func tvPost(_ endpoint: String, _ body: [String: Any], token: String) async throws -> [String: Any] {
+        var b = body; b["context"] = ["client": tvClient]
+        return try await post("https://www.youtube.com/youtubei/v1/\(endpoint)?prettyPrint=false", b, headers: [
+            "Authorization": "Bearer \(token)", "X-YouTube-Client-Name": "7", "X-YouTube-Client-Version": "7.20260707.07.00",
+            "User-Agent": "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.lts.30.1034943-gold (unlike Gecko), Unknown_TV_Unknown_0/Unknown (Unknown, Unknown)",
+        ])
+    }
+
+    /// FEwhat_to_watch (your recommendations), FEsubscriptions (your subscriptions' uploads) or FEhistory.
+    static func feed(_ browseId: String, token: String, continuation: String? = nil) async throws -> YTPage<YTVideo> {
+        let j = try await tvPost("browse", continuation.map { ["continuation": $0] } ?? ["browseId": browseId], token: token)
+        let next = all(j, "nextContinuationData").compactMap { ($0 as? [String: Any])?["continuation"] as? String }.last ?? YouTube.token(in: j)
+        return YTPage(items: tiles(in: j), continuation: next)
+    }
+
+    static func account(token: String) async throws -> (name: String, photo: String?) {
+        let j = try await tvPost("account/accounts_list", ["accountReadMask": ["returnOwner": true]], token: token)
+        guard let a = all(j, "accountItem").first as? [String: Any] ?? all(j, "accountItemRenderer").first as? [String: Any]
+        else { throw Failure(errorDescription: "No account") }
+        let photo = ((a["accountPhoto"] as? [String: Any])?["thumbnails"] as? [[String: Any]])?.last?["url"] as? String
+        return (text(a["accountName"]) ?? "YouTube", photo)
+    }
+
+    /// TV feeds come as tileRenderers (SmartTube's TileItem parsing).
+    private static func tiles(in j: [String: Any]) -> [YTVideo] {
+        var seen = Set<String>()
+        return all(j, "tileRenderer").compactMap { $0 as? [String: Any] }.compactMap { t in
+            guard t["contentType"] as? String == "TILE_CONTENT_TYPE_VIDEO" else { return nil }
+            let sel = t["onSelectCommand"] as? [String: Any]
+            let watch = sel?["watchEndpoint"] as? [String: Any]
+                ?? (sel?["innertubeCommand"] as? [String: Any])?["watchEndpoint"] as? [String: Any]
+                ?? (t["navigationEndpoint"] as? [String: Any])?["watchEndpoint"] as? [String: Any]
+            guard let id = watch?["videoId"] as? String ?? t["contentId"] as? String, seen.insert(id).inserted else { return nil }
+            let md = (t["metadata"] as? [String: Any])?["tileMetadataRenderer"] as? [String: Any]
+            let lines = (md?["lines"] as? [[String: Any]] ?? []).map { line in
+                ((line["lineRenderer"] as? [String: Any])?["items"] as? [[String: Any]] ?? [])
+                    .compactMap { text(($0["lineItemRenderer"] as? [String: Any])?["text"]) }
+                    .filter { $0.trimmingCharacters(in: .whitespaces).count > 1 }
+            }
+            let dur = all(t["header"] ?? [:], "thumbnailOverlayTimeStatusRenderer").compactMap { text(($0 as? [String: Any])?["text"]) }.first
+            return YTVideo(id: id, title: text(md?["title"]) ?? "", channel: lines.first?.first ?? "",
+                           channelId: watch?["channelId"] as? String, duration: dur,
+                           meta: lines.dropFirst().flatMap { $0 }.joined(separator: " · "))
+        }
     }
 
     // MARK: SponsorBlock / DeArrow (sponsor.ajay.app)

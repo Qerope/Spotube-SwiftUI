@@ -4,6 +4,8 @@ import AVKit
 /// The Videos tab: your subscriptions' newest uploads, search, history; channel pages; the player.
 struct VideosView: View {
     @State private var hub = VideoHub.shared
+    @State private var auth = GoogleAuth.shared
+    @State private var showSignIn = false
     @State private var query = ""
     @State private var results: [YTVideo] = []
     @State private var channels: [YTChannel] = []
@@ -22,8 +24,15 @@ struct VideosView: View {
             .navigationDestination(for: YTChannel.self) { ChannelView(channel: $0) }
             .toolbar {
                 ToolbarItem { Button { showSubs = true } label: { Image(systemName: "person.2") }.help("Subscriptions") }
+                ToolbarItem {
+                    Button { showSignIn = true } label: {
+                        if auth.signedIn, let p = auth.photo { Art(url: p, size: 26, radius: 13) } else { Image(systemName: "person.crop.circle") }
+                    }.help("Google account")
+                }
             }
             .sheet(isPresented: $showSubs) { SubscriptionsSheet() }
+            .sheet(isPresented: $showSignIn) { GoogleSignInSheet() }
+            .onChange(of: auth.signedIn) { hub.clearAccount(); pane = 0 }
             .task {
                 if let q = DebugRoute.query { DebugRoute.query = nil; query = q; await search() }
                 await hub.refreshFeed()
@@ -36,12 +45,22 @@ struct VideosView: View {
             VideoList(videos: results, channels: channels, more: more, error: searchError) { await search(next: true) }
         } else {
             VStack(spacing: 0) {
-                Picker("", selection: $pane) { Text("Subscriptions").tag(0); Text("History").tag(1) }
-                    .pickerStyle(.segmented).labelsHidden().padding(.horizontal).padding(.bottom, 6)
-                if pane == 0 {
+                Picker("", selection: $pane) {
+                    if auth.signedIn { Text("Home").tag(0) }
+                    Text("Subscriptions").tag(1); Text("History").tag(2)
+                }
+                .pickerStyle(.segmented).labelsHidden().padding(.horizontal).padding(.bottom, 6)
+                if auth.signedIn {
+                    let id = ["FEwhat_to_watch", "FEsubscriptions", "FEhistory"][min(max(pane, 0), 2)]
+                    VideoList(videos: hub.account[id] ?? [], more: hub.hasMore(id) ? "more" : nil,
+                              loading: hub.accountLoading.contains(id) && (hub.account[id] ?? []).isEmpty,
+                              error: (hub.account[id] ?? []).isEmpty ? hub.accountError : nil) { await hub.loadAccount(id, more: true) }
+                        .refreshable { await hub.loadAccount(id) }
+                        .task(id: id) { if hub.account[id] == nil { await hub.loadAccount(id) } }
+                } else if pane != 2 {
                     if hub.subs.isEmpty {
                         EmptyState(title: "No subscriptions yet", icon: "play.rectangle",
-                                   message: "Search for a channel and tap Subscribe. New uploads show up here, with no ads and sponsor segments skipped.")
+                                   message: "Sign in with Google for your YouTube home, subscriptions and history, or search for a channel and tap Subscribe.")
                     } else {
                         VideoList(videos: hub.feed, loading: hub.feedLoading && hub.feed.isEmpty)
                             .refreshable { await hub.refreshFeed(force: true) }
@@ -52,6 +71,7 @@ struct VideosView: View {
                     VideoList(videos: hub.history)
                 }
             }
+            .onAppear { if !auth.signedIn, pane == 0 { pane = 1 } }
         }
     }
 
@@ -232,6 +252,52 @@ private struct SubscriptionsSheet: View {
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 480)
+        #endif
+    }
+}
+
+/// Google sign-in: shows the code to enter at google.com/device (from this phone or any other device).
+private struct GoogleSignInSheet: View {
+    @Environment(\.dismiss) var dismiss
+    @Environment(\.openURL) var openURL
+    @State private var auth = GoogleAuth.shared
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 18) {
+                switch auth.state {
+                case .signedIn:
+                    Art(url: auth.photo, size: 72, radius: 36)
+                    Text(auth.name ?? "Signed in").font(.title3.bold())
+                    Text("Videos shows your YouTube home, subscriptions and history.").foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button("Sign Out", role: .destructive) { auth.signOut() }.buttonStyle(CapsuleButton())
+                case .waiting(let code, let url):
+                    Text("Go to").foregroundStyle(.secondary)
+                    Button(url.replacingOccurrences(of: "https://", with: "")) { if let u = URL(string: url) { openURL(u) } }.font(.title3.weight(.semibold))
+                    Text("and enter").foregroundStyle(.secondary)
+                    Text(code).font(.system(size: 38, weight: .bold, design: .monospaced)).textSelection(.enabled)
+                    Button { Clipboard.copy(code) } label: { Label("Copy Code", systemImage: "doc.on.doc") }.buttonStyle(.borderless)
+                    ProgressView().padding(.top)
+                    Text("Waiting for you to approve…").font(.caption).foregroundStyle(.secondary)
+                case .signedOut:
+                    Image(systemName: "person.crop.circle.badge.checkmark").font(.system(size: 54)).foregroundStyle(.tint)
+                    Text("Sign in to YouTube").font(.title3.bold())
+                    Text("Your home feed, subscriptions and watch history. You approve the sign-in on Google's own page with a short code, so your password never goes through Lyd.")
+                        .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button("Get a Code") { auth.signIn() }.buttonStyle(CapsuleButton())
+                }
+                if let e = auth.error { Text(e).font(.callout).foregroundStyle(.red).multilineTextAlignment(.center) }
+            }
+            .padding(28)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .navigationTitle("Google Account")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .onChange(of: auth.signedIn) { if auth.signedIn { dismiss() } }
+        }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 460)
         #endif
     }
 }

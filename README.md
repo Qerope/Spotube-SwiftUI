@@ -26,7 +26,8 @@ Build: `brew install xcodegen && xcodegen && open SpotubeLite.xcodeproj` (scheme
 A minimal port of [SmartTube](https://github.com/milika/SmartTubeIOS) (GPL-3.0): a **Videos** tab (sidebar item on Mac) for YouTube without ads.
 - **Subscriptions** feed (newest uploads from each channel's RSS feed), **History**, **Search** (videos + channels), channel pages with Subscribe.
 - Subscriptions sync between your devices through the Lyd server (like playlists).
-- Playback: HLS from YouTube's iOS client (visionOS client as fallback), played natively by AVPlayer up to 4K. No signature deciphering or yt-dlp needed. Full screen, Picture in Picture, AirPlay; the sound keeps playing in the background.
+- **Sign in with Google** (person icon): SmartTube's TV-style sign-in. Lyd shows a code; you approve it at google.com/device, so your password never passes through Lyd. Then Videos shows your YouTube **Home** (recommendations), **Subscriptions** feed and **History**. The refresh token stays in this device's Keychain.
+- Playback: HLS from YouTube's visionOS client (then the iOS client, then a 360p MP4 from the Android VR client), with a youtube.com visitor session so YouTube doesn't ask to "confirm you're not a bot". AVPlayer plays it natively up to 4K. No signature deciphering or yt-dlp needed. Full screen, Picture in Picture, AirPlay; the sound keeps playing in the background.
 - **SponsorBlock** auto-skip (hashed-prefix lookups, so the server never learns what you watch) and **DeArrow** community titles; both can be turned off in the Subscriptions sheet.
 - Music and video hand over to each other: starting one pauses the other, and the lock screen / AirPods controls follow whichever is playing.
 - Music-only use is unaffected: nothing in `Sources/Videos/` loads until the tab is opened, apart from one sync handler.

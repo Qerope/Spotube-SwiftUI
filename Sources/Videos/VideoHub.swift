@@ -81,6 +81,29 @@ import MediaPlayer
         DiskCache.save(feed, "videos-feed")
     }
 
+    // MARK: Your YouTube account (Google sign-in)
+
+    private(set) var account: [String: [YTVideo]] = [:]       // browseId → videos
+    private var accountMore: [String: String] = [:]
+    private(set) var accountLoading: Set<String> = []
+    var accountError: String?
+
+    func loadAccount(_ browseId: String, more: Bool = false) async {
+        guard !accountLoading.contains(browseId), !more || accountMore[browseId] != nil,
+              let tok = await GoogleAuth.shared.token() else { return }
+        accountLoading.insert(browseId); defer { accountLoading.remove(browseId) }
+        do {
+            let page = try await YouTube.feed(browseId, token: tok, continuation: more ? accountMore[browseId] : nil)
+            var list = more ? account[browseId] ?? [] : []
+            list += page.items.filter { v in !list.contains { $0.id == v.id } }
+            account[browseId] = list
+            accountMore[browseId] = page.items.isEmpty ? nil : page.continuation
+            accountError = nil
+        } catch { accountError = error.localizedDescription }
+    }
+    func hasMore(_ browseId: String) -> Bool { accountMore[browseId] != nil }
+    func clearAccount() { account = [:]; accountMore = [:] }
+
     // MARK: DeArrow titles
 
     func title(_ v: YTVideo) -> String { titles[v.id] ?? v.title }
@@ -108,7 +131,8 @@ import MediaPlayer
                 if current?.channelId == nil { current?.channelId = s.channelId }
                 if current?.channel.isEmpty == true { current?.channel = s.channel }
                 if current?.title.isEmpty == true { current?.title = s.title; history[0].title = s.title; history[0].channel = s.channel; persist() }
-                let item = AVPlayerItem(url: s.url)
+                let item = s.headers.isEmpty ? AVPlayerItem(url: s.url)
+                    : AVPlayerItem(asset: AVURLAsset(url: s.url, options: ["AVURLAssetHTTPHeaderFieldsKey": s.headers]))
                 item.preferredForwardBufferDuration = 20
                 player.replaceCurrentItem(with: item)
                 #if os(iOS)
