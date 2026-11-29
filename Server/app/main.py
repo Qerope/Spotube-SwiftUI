@@ -40,7 +40,22 @@ CACHE_LIMIT = int(float(os.environ.get("CACHE_LIMIT_GB", "0")) * 1e9)
 MIN_FREE = int(float(os.environ.get("MIN_FREE_GB", "2")) * 1e9)
 ACCEL = os.environ.get("ACCEL_PREFIX")  # nginx internal location serving CACHE, e.g. /spotube-cache/
 YTDLP = os.environ.get("YTDLP", "yt-dlp")
-PROXY = os.environ.get("YTDLP_PROXY", "")  # e.g. socks5://127.0.0.1:40000 (Cloudflare WARP) if YouTube blocks the server IP
+# YouTube bot-checks datacenter IPs. YTDLP_PROXY: one or more proxies, comma-separated, tried in order (the first that
+# accepts a connection is used; none reachable = direct). E.g. remote-browser's mac-exit SOCKS proxies on your home
+# Macs over ZeroTier (socks5://10.147.20.98:1080,...), so downloads come from your home IP, or Cloudflare WARP.
+PROXIES = [p.strip() if "://" in p else "socks5://" + p.strip() for p in os.environ.get("YTDLP_PROXY", "").split(",") if p.strip()]
+
+
+def pick_proxy() -> str:
+    import socket, urllib.parse
+    for p in PROXIES:
+        u = urllib.parse.urlsplit(p)
+        try:
+            socket.create_connection((u.hostname, u.port or 1080), 1.5).close()
+            return p
+        except OSError:
+            continue
+    return ""
 COOKIES = DATA / "cookies.txt"            # optional Netscape cookies file for yt-dlp
 HELPER_WAIT = 45                           # seconds to wait for a Mac helper to fetch a song YouTube refused us
 STREAM_KEY = hashlib.sha256(f"{TOKEN}:audio".encode()).hexdigest()[:32] if TOKEN else ""
@@ -493,7 +508,8 @@ async def _download(vid: str) -> Path:
     if time.time() < yt["blocked_until"] and await via_helper(vid):
         yt["helper"] += 1
         return dst
-    extra = (["--proxy", PROXY] if PROXY else []) + (["--cookies", str(COOKIES)] if COOKIES.exists() else [])
+    proxy = await asyncio.to_thread(pick_proxy)
+    extra = (["--proxy", proxy] if proxy else []) + (["--cookies", str(COOKIES)] if COOKIES.exists() else [])
     p = await asyncio.create_subprocess_exec(
         YTDLP, "-q", "--no-warnings", "--no-playlist", "--no-part", "--force-overwrites", "-N", "4", *extra,
         "-f", "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]", "--ppa", "FixupM4a:-movflags +faststart",
@@ -712,7 +728,7 @@ def dashboard_data() -> dict:
         "entities": {r["kind"]: r["n"] for r in db.q("SELECT kind, count(*) n FROM entities WHERE deleted=0 GROUP BY kind")},
         "db": sum(p.stat().st_size for p in DBDIR.glob("*")),
         "cached": cached_songs(),
-        "youtube": {**yt, "blocked": time.time() < yt["blocked_until"], "ytdlp": ytdlp_version, "proxy": bool(PROXY), "cookies": COOKIES.exists()},
+        "youtube": {**yt, "blocked": time.time() < yt["blocked_until"], "ytdlp": ytdlp_version, "proxy": bool(PROXIES), "cookies": COOKIES.exists()},
         "server": {"version": VERSION, "uptime": int(time.time() - STARTED)},
     }
 
