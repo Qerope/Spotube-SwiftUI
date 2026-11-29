@@ -22,7 +22,16 @@ Build: `brew install xcodegen && xcodegen && open SpotubeLite.xcodeproj` (scheme
 - **Replay**: minutes, plays, top songs / artists / albums, listening by day / hour / device.
 - Mac: sidebar, bottom player, menu-bar player, Space = play/pause, ⌘←/→, ⌘L love, ⌘F search, ⌘U up next.
 
-## Server (`Server/`)
+## Videos
+A minimal port of [SmartTube](https://github.com/milika/SmartTubeIOS) (GPL-3.0): a **Videos** tab (sidebar item on Mac) for YouTube without ads.
+- **Subscriptions** feed (newest uploads from each channel's RSS feed), **History**, **Search** (videos + channels), channel pages with Subscribe.
+- Subscriptions sync between your devices through the Lyd server (like playlists).
+- Playback: HLS from YouTube's iOS client (visionOS client as fallback), played natively by AVPlayer up to 4K. No signature deciphering or yt-dlp needed. Full screen, Picture in Picture, AirPlay; the sound keeps playing in the background.
+- **SponsorBlock** auto-skip (hashed-prefix lookups, so the server never learns what you watch) and **DeArrow** community titles; both can be turned off in the Subscriptions sheet.
+- Music and video hand over to each other: starting one pauses the other, and the lock screen / AirPods controls follow whichever is playing.
+- Music-only use is unaffected: nothing in `Sources/Videos/` loads until the tab is opened, apart from one sync handler.
+
+
 FastAPI + SQLite + yt-dlp in Docker at `https://qerope.me/spotube` (deploy: `Server/deploy.sh`).
 - Syncs favourites, playlists, saved albums/artists, the Spotify login and YouTube matches between devices (last writer wins), plus device state for handoff.
 - Records every listen (device, duration, skipped, context) and searches in `/opt/spotube/data/db/spotube.db` for stats.

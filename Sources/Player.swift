@@ -11,6 +11,11 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
 
 @MainActor @Observable final class Player {
     static let shared = Player()
+    enum RemoteCommand { case toggle, play, pause, seek(Double) }
+    /// Set while a video (Videos tab) owns the lock screen / AirPods controls; returns true when it handled one.
+    static var remote: ((RemoteCommand) -> Bool)?
+    /// Called when music starts, so a playing video pauses (and hands the controls back).
+    static var onMusicStart: (() -> Void)?
     /// The player for the current song. During a crossfade a fresh one takes over and `fader` fades the old song out.
     private(set) var av = AVPlayer()
     private var fader: AVPlayer?
@@ -167,6 +172,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         if shuffle { var rest = tracks; let first = rest.remove(at: i); queue = [first] + rest.shuffled(); index = 0 }
         else { queue = tracks; index = i }
         failures = 0
+        Player.onMusicStart?()
         load()
     }
     func playShuffled(_ tracks: [Track], context: PlayContext? = nil) {
@@ -217,6 +223,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     func resume() {
         guard av.currentItem != nil else { if current != nil, !loading { load() }; return }
         if sleepAt.map({ $0 < .now }) == true { sleepAt = nil }
+        Player.onMusicStart?()
         av.play(); playing = true; nowPlaying(); publish(force: true)
     }
     func seek(_ s: Double) { av.seek(to: .init(seconds: s, preferredTimescale: 600)); progress = s; nowPlaying() }
@@ -459,13 +466,15 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
 
     private func setupRemoteCommands() {
         let rc = MPRemoteCommandCenter.shared()
-        rc.togglePlayPauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.toggle() }; return .success }
-        rc.playCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.resume() }; return .success }
-        rc.pauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.pause() }; return .success }
+        rc.togglePlayPauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { if Player.remote?(.toggle) != true { self?.toggle() } }; return .success }
+        rc.playCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { if Player.remote?(.play) != true { self?.resume() } }; return .success }
+        rc.pauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { if Player.remote?(.pause) != true { self?.pause() } }; return .success }
         rc.nextTrackCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.next() }; return .success }
         rc.previousTrackCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.prev() }; return .success }
         rc.changePlaybackPositionCommand.addTarget { [weak self] e in
-            MainActor.assumeIsolated { if let e = e as? MPChangePlaybackPositionCommandEvent { self?.seek(e.positionTime) } }; return .success
+            MainActor.assumeIsolated {
+                if let e = e as? MPChangePlaybackPositionCommandEvent, Player.remote?(.seek(e.positionTime)) != true { self?.seek(e.positionTime) }
+            }; return .success
         }
         rc.likeCommand.localizedTitle = "Love"
         rc.likeCommand.addTarget { [weak self] _ in

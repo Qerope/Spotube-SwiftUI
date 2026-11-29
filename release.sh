@@ -36,7 +36,8 @@ warn() { printf '\033[33mWarning: %s\033[0m\n' "$1" >&2; }
 
 command -v gh >/dev/null || fail "GitHub CLI (gh) is not installed: brew install gh"
 command -v xcodegen >/dev/null || fail "xcodegen is not installed: brew install xcodegen"
-gh auth status >/dev/null 2>&1 || fail "Not logged in to GitHub. Run: gh auth login"
+# gh auth status fails if *any* stored account is stale, so check the active one directly.
+gh api user --silent >/dev/null 2>&1 || fail "Not logged in to GitHub. Run: gh auth login"
 
 # --- Version -----------------------------------------------------------------------------
 git fetch --tags --quiet origin 2>/dev/null || true

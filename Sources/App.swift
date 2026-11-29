@@ -13,6 +13,7 @@ import AVFoundation
         }
         Cloud.shared.start()
         _ = Library.shared
+        VideoHub.registerSync()
         let flush = { MainActor.assumeIsolated { Player.shared.flush(); Task { await Cloud.shared.syncNow() } } }
         #if os(macOS)
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in flush() }

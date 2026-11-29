@@ -17,8 +17,8 @@ enum LibrarySection: String, CaseIterable, Identifiable, Hashable {
 }
 
 enum Route: Hashable { case collection(Collection), library(LibrarySection), stats, settings }
-enum SidebarItem: Hashable { case home, search, stats, library(LibrarySection), collection(Collection) }
-enum AppTab: Hashable { case home, library, search }
+enum SidebarItem: Hashable { case home, search, videos, stats, library(LibrarySection), collection(Collection) }
+enum AppTab: Hashable { case home, library, videos, search }
 enum PlayerPanel: Hashable { case art, lyrics, queue }
 
 /// Navigation + app-wide sheets, shared by every screen, the player and the menu bar.
@@ -141,6 +141,7 @@ struct RootView: View {
                     switch router.sidebar ?? .home {
                     case .home: HomeView()
                     case .search: SearchView()
+                    case .videos: VideosView()
                     case .stats: StatsView()
                     case .library(let s): LibrarySectionView(section: s)
                     case .collection(let c): CollectionView(c: c).id(c.id)
@@ -162,6 +163,9 @@ struct RootView: View {
             }
             Tab("Library", systemImage: "square.stack.fill", value: AppTab.library) {
                 NavigationStack(path: router.path(.library)) { LibraryView().withDestinations() }
+            }
+            Tab("Videos", systemImage: "play.rectangle.fill", value: AppTab.videos) {
+                NavigationStack(path: router.path(.videos)) { VideosView() }
             }
             Tab(value: AppTab.search, role: .search) {
                 NavigationStack(path: router.path(.search)) { SearchView().withDestinations() }
@@ -196,6 +200,7 @@ struct Sidebar: View {
             Section {
                 Label("Home", systemImage: "house").tag(SidebarItem.home)
                 Label("Search", systemImage: "magnifyingglass").tag(SidebarItem.search)
+                Label("Videos", systemImage: "play.rectangle").tag(SidebarItem.videos)
                 Label("Replay", systemImage: "chart.bar.xaxis").tag(SidebarItem.stats)
             }
             Section("Library") {
@@ -297,6 +302,14 @@ enum DebugRoute {
             router.tab = .search
             #endif
             DebugRoute.query = arg
+        case "videos":
+            #if os(macOS)
+            router.sidebar = .videos
+            #else
+            router.tab = .videos
+            #endif
+            if arg.hasPrefix("?") { DebugRoute.query = String(arg.dropFirst()) }
+            else if !arg.isEmpty { VideoHub.shared.play(YTVideo(id: arg, title: "", channel: "")) }
         case "smart": router.smartEdit = SmartEdit()
         case "artist": router.open(Collection(id: arg, title: "Artist", kind: "artist"))
         case "album", "playlist", "collection": router.open(Collection(id: arg, title: ""))
