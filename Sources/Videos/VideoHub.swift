@@ -125,7 +125,13 @@ import MediaPlayer
         persist()
         Task {
             do {
-                let s = try await YouTube.stream(v.id)
+                let s: YTStream
+                do { s = try await YouTube.stream(v.id) } catch {
+                    // YouTube refused this device: your Lyd server fetches the sound through your home IP instead.
+                    guard Cloud.shared.enabled, let u = try? await Cloud.shared.prepareAudio(v.id) else { throw error }
+                    s = YTStream(url: u, title: v.title, channel: v.channel, channelId: v.channelId, description: "",
+                                 views: nil, length: nil, live: false, audioOnly: true)
+                }
                 guard current?.id == v.id else { return }
                 stream = s
                 if current?.channelId == nil { current?.channelId = s.channelId }

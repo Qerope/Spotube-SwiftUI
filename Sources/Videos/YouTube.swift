@@ -32,6 +32,7 @@ struct YTStream {
     var views: Int?
     var length: Double?
     var live: Bool
+    var audioOnly = false
 }
 
 struct YTPage<T> { var items: [T]; var continuation: String? }

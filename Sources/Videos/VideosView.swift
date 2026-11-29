@@ -335,6 +335,10 @@ struct VideoPlayerScreen: View {
                     .overlay {
                         if let e = hub.error { Text(e).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding() }
                         else if hub.stream == nil { ProgressView() }
+                        else if hub.stream?.audioOnly == true {
+                            Label("YouTube blocked the video here, so this is the sound from your Lyd server", systemImage: "waveform")
+                                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
+                        }
                     }
                     .overlay(alignment: .bottomLeading) {
                         if let s = hub.skipped {
