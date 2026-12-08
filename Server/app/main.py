@@ -757,8 +757,10 @@ def dashboard_json():
 def dashboard(request: Request):
     # nginx signs the browser in through Pyd (auth_request) and sets X-Pyd-User; the rest of /spotube/ clears it.
     if not request.headers.get("x-pyd-user"):
-        return HTMLResponse("<!doctype html><meta name=viewport content='width=device-width'><body style='font:16px system-ui;background:#000;color:#ccc;padding:40px'>"
-                            "Not signed in.</body>", status_code=401)
+        return HTMLResponse("<!doctype html><meta name=viewport content='width=device-width'><meta name=color-scheme content='light dark'>"
+                            "<body style='margin:0;padding:40px 24px;background:light-dark(#f7f7f5,#0c0c0e);color:light-dark(#111113,#f3f3f4);"
+                            "font:16px/1.45 \"Helvetica Neue\",Helvetica,Arial,sans-serif'><h1 style='font-size:40px;letter-spacing:-.03em;margin:0'>Not signed in</h1></body>",
+                            status_code=401)
     d = dashboard_data()
     c, dk, y, a, pl = d["cache"], d["disk"], d["youtube"], d["audio24"], d["plays"]
     pct = lambda x, t: min(100, round(100 * x / t)) if t else 0
@@ -785,23 +787,31 @@ def dashboard(request: Request):
     ent = " · ".join(f"{v} {_e(k)}" for k, v in sorted(d["entities"].items())) or "none"
     return f"""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <meta http-equiv=refresh content=20><title>Lyd Server</title><style>
-:root{{--bg:#0b0b0d;--card:#17171a;--line:#2a2a2e;--fg:#f2f2f4;--dim:#8e8e93;--red:#fa2d48;--ok:#30d158;--warn:#ffb340}}
-*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,system-ui,sans-serif;padding:24px 16px}}
-main{{max-width:1100px;margin:auto}}h1{{font-size:26px;margin:0 0 4px}}h2{{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:0 0 12px}}
-.sub{{color:var(--dim);margin-bottom:22px}}.grid{{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-bottom:14px}}
-.card{{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;overflow:auto}}.big{{font-size:26px;font-weight:700}}
-.bar{{height:8px;background:#2c2c30;border-radius:4px;margin:10px 0 6px;overflow:hidden}}.bar i{{display:block;height:100%;background:var(--red)}}
-table{{width:100%;border-collapse:collapse}}td{{padding:7px 6px;border-top:1px solid var(--line);vertical-align:top}}tr:first-child td{{border-top:0}}
-.dim{{color:var(--dim)}}.r{{text-align:right;white-space:nowrap}}a{{color:var(--fg)}}.ok{{color:var(--ok)}}.warn{{color:var(--warn)}}.bad{{color:var(--red)}}
-.pill{{font-size:11px;padding:1px 7px;border-radius:9px;background:#2c2c30;color:var(--dim);white-space:nowrap}}.pill.warn{{color:var(--warn)}}.pill.bad{{color:var(--red)}}
-.dot{{display:inline-block;width:8px;height:8px;border-radius:50%;background:#48484a;margin-right:8px}}.dot.on{{background:var(--ok)}}
-.two{{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));margin-bottom:14px}}
+/* Swiss violet: Hamed-Toolkit/design/swiss.css */
+:root{{--bg:#f7f7f5;--fg:#111113;--dim:#55555c;--dim2:#8b8b93;--line:#e4e3e0;--strong:#111113;--acc:#5b3df5;--wash:rgb(91 61 245/.10);--ok:#1a8f4c;--warn:#b86e00;--red:#d4291c;color-scheme:light dark}}
+@media (prefers-color-scheme:dark){{:root{{--bg:#0c0c0e;--fg:#f3f3f4;--dim:#a5a5ad;--dim2:#70707a;--line:#26262b;--strong:#f3f3f4;--acc:#9d8bff;--wash:rgb(157 139 255/.16);--ok:#3fc47a;--warn:#e0a33a;--red:#ff6a5c}}}}
+*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 "Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;-webkit-font-smoothing:antialiased;padding:40px 24px 72px}}
+main{{max-width:1200px;margin:auto}}h1{{font-size:56px;line-height:1;letter-spacing:-.04em;margin:0 0 12px}}
+h2{{font-size:12px;font-weight:500;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 12px}}
+.sub{{color:var(--dim);margin-bottom:40px;font-variant-numeric:tabular-nums}}
+.grid{{display:grid;gap:0 32px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin-bottom:24px}}
+.card{{border-top:2px solid var(--strong);padding:14px 0 28px;overflow:auto}}
+.big{{font-size:36px;line-height:1.1;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}}
+.grid .card:first-child .big{{color:var(--acc)}}
+.bar{{height:4px;background:var(--line);margin:12px 0 8px;overflow:hidden}}.bar i{{display:block;height:100%;background:var(--acc)}}
+table{{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}}td{{padding:10px 8px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}}
+.dim{{color:var(--dim)}}.r{{text-align:right;white-space:nowrap}}a{{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}}
+.ok{{color:var(--ok)}}.warn{{color:var(--warn)}}.bad{{color:var(--red)}}
+.pill{{font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.08em;color:var(--dim2);white-space:nowrap}}.pill.warn{{color:var(--warn)}}.pill.bad{{color:var(--red)}}
+.dot{{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--dim2);margin-right:10px;vertical-align:1px}}.dot.on{{background:var(--ok)}}
+.two{{display:grid;gap:0 48px;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr))}}
+main>.card,.two .card{{margin-bottom:24px}}
 </style></head><body><main>
 <h1>Lyd Server</h1><div class=sub>{_e(VERSION)} · up {up // 86400}d {up % 86400 // 3600}h {up % 3600 // 60}m · yt-dlp {_e(y["ytdlp"])}</div>
 <div class=grid>
  <div class=card><h2>Music cache</h2><div class=big>{_gb(c["bytes"])}</div><div class=bar><i style="width:{pct(c["bytes"], c["limit"])}%"></i></div><div class=dim>{c["files"]} songs · room for {_gb(c["limit"])} (disk minus {_gb(MIN_FREE)} reserve)</div></div>
  <div class=card><h2>Disk</h2><div class=big>{_gb(dk["free"])} free</div><div class=bar><i style="width:{pct(dk["used"], dk["total"])}%"></i></div><div class=dim>{_gb(dk["used"])} of {_gb(dk["total"])} used · DB {_gb(d["db"])}</div></div>
- <div class=card><h2>YouTube</h2><div class="big {ytc}" style="font-size:18px">{_e(yts)}</div><div class=dim style="margin-top:8px">{y["server"]} by server · {y["helper"]} by Mac helpers · {y["failed"]} failed (since restart)</div>
+ <div class=card><h2>YouTube</h2><div class="big {ytc}" style="font-size:20px;letter-spacing:-.01em">{_e(yts)}</div><div class=dim style="margin-top:8px">{y["server"]} by server · {y["helper"]} by Mac helpers · {y["failed"]} failed (since restart)</div>
   {f'<div class=dim style="margin-top:6px">Last error {_ago(y["last_error_at"])}: {_e(y["last_error"][:140])}</div>' if y["last_error"] else ""}</div>
  <div class=card><h2>Streaming · 24 h</h2><div class=big>{a["requests"]}</div><div class=dim>requests · {hit} from cache · avg {a["avgMs"]} ms · {a["errors"]} errors</div></div>
  <div class=card><h2>Listening</h2><div class=big>{pl["day"]} <span class=dim style="font-size:14px;font-weight:400">today</span></div><div class=dim>{pl["week"]} plays · {pl["hoursWeek"]} h this week · {pl["total"]} all time</div></div>
