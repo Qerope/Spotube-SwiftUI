@@ -1,6 +1,11 @@
 services:
   spotube:
-    build: .
+    build:
+      context: .
+      args:
+        VERSION: ${LYD_VERSION:-dev}
+        YTDLP_VERSION: ${YTDLP_VERSION:-}
+    image: lyd-server:current     # lyd-rebuild keeps the one before as lyd-server:previous
     container_name: spotube
     restart: unless-stopped
     env_file: .env            # SPOTUBE_TOKEN=..., created by deploy.sh, never committed
@@ -11,7 +16,13 @@ services:
       ACCEL_PREFIX: /spotube-cache/
       # Home exits (remote-browser's tools/mac-exit on the Macs, over ZeroTier): YouTube sees your home IP, not the server's.
       YTDLP_PROXY: socks5://10.147.20.98:1080,socks5://10.147.20.2:1080
+      PYD_URL: http://pyd:8771    # Pyd device tokens are accepted too
     volumes:
       - ./data:/data
     ports:
       - "127.0.0.1:8770:8770"
+    networks: [default, qerope]
+
+networks:
+  qerope:
+    external: true   # shared with Pyd; deploy.sh creates it

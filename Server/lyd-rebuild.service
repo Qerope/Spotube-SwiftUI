@@ -1,0 +1,9 @@
+[Unit]
+Description=Rebuild the Lyd server image when yt-dlp has a new release
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/lyd-rebuild
+TimeoutStartSec=30min

@@ -30,12 +30,14 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-VERSION = "1.1.0"
+VERSION = os.environ.get("LYD_VERSION") or "1.1.0"   # git describe, baked in by deploy.sh
 STARTED = time.time()
 DATA = Path(os.environ.get("DATA_DIR", "/data"))
 CACHE = DATA / "cache"
 DBDIR = DATA / "db"
 TOKEN = os.environ.get("SPOTUBE_TOKEN", "")
+# Pyd device tokens (kinds app and lyd) work here too, checked against Pyd's /v1/me on the shared docker network.
+PYD = os.environ.get("PYD_URL", "").rstrip("/")
 CACHE_LIMIT = int(float(os.environ.get("CACHE_LIMIT_GB", "0")) * 1e9)
 MIN_FREE = int(float(os.environ.get("MIN_FREE_GB", "2")) * 1e9)
 ACCEL = os.environ.get("ACCEL_PREFIX")  # nginx internal location serving CACHE, e.g. /spotube-cache/
@@ -151,6 +153,32 @@ def upsert_track(c, t: dict):
 
 # ---------------------------------------------------------------- auth / app
 
+_pyd_ok: dict[str, tuple[float, float]] = {}   # sha256(token) -> (last checked, accepted until if Pyd is unreachable)
+
+
+def pyd_token_ok(tok: str, ip: str) -> bool:
+    if not PYD or len(tok) < 32:
+        return False
+    import urllib.error, urllib.request
+    h, t = hashlib.sha256(tok.encode()).hexdigest(), time.time()
+    checked, until = _pyd_ok.get(h, (0.0, 0.0))
+    if t < checked + 60:   # a device revoked in Pyd is locked out within a minute
+        return True
+    try:
+        r = urllib.request.Request(PYD + "/v1/me", headers={"Authorization": "Bearer " + tok, "X-Real-IP": ip})
+        with urllib.request.urlopen(r, timeout=5) as resp:
+            kind = json.load(resp)["device"]["kind"]
+    except urllib.error.HTTPError:
+        _pyd_ok.pop(h, None)
+        return False
+    except Exception:  # noqa: Pyd restarting or down: a token it accepted in the last day keeps working
+        return t < until
+    if kind not in ("app", "lyd"):
+        return False
+    _pyd_ok[h] = (t, t + 86400)
+    return True
+
+
 def auth(request: Request):
     h = request.headers.get("authorization", "")
     tok = h[7:] if h.lower().startswith("bearer ") else request.query_params.get("k", "")
@@ -159,7 +187,8 @@ def auth(request: Request):
     # Audio URLs carry a derived stream key instead of the API token (they end up in logs / player caches).
     if request.url.path.startswith("/v1/audio/") and request.method in ("GET", "HEAD") and secrets.compare_digest(tok, STREAM_KEY):
         return True
-    if not secrets.compare_digest(tok, TOKEN):
+    ip = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()   # the last hop is nginx's own view
+    if not (secrets.compare_digest(tok, TOKEN) or pyd_token_ok(tok, ip)):
         raise HTTPException(401, "bad token")
     return True
 
@@ -179,23 +208,9 @@ async def refresh_ytdlp_version():
         pass
 
 
-async def updater():
-    """Keep yt-dlp current: YouTube changes break old versions."""
-    while True:
-        try:
-            p = await asyncio.create_subprocess_exec("pip", "install", "-q", "-U", "--no-cache-dir", "yt-dlp",
-                                                     stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-            _, err = await asyncio.wait_for(p.communicate(), 300)
-            log.info("yt-dlp update exit %s %s", p.returncode, err.decode()[-200:] if err else "")
-        except Exception as e:  # noqa
-            log.warning("yt-dlp update failed: %s", e)
-        await refresh_ytdlp_version()
-        await asyncio.sleep(24 * 3600)
-
-
 @asynccontextmanager
 async def lifespan(_):
-    t = asyncio.create_task(updater())
+    # yt-dlp is pinned in the image; /usr/local/sbin/lyd-rebuild on the host rebuilds it nightly when a new one is out.
     await refresh_ytdlp_version()
     # Files on disk but not indexed (e.g. DB reset) get indexed; index rows without files are dropped.
     files = {p.stem: p for p in CACHE.glob("*.m4a") if "." not in p.stem}
@@ -208,7 +223,6 @@ async def lifespan(_):
     for p in [*CACHE.glob("*.dl*"), *CACHE.glob("*.up*")]:
         p.unlink(missing_ok=True)
     yield
-    t.cancel()
 
 
 app = FastAPI(title="Lyd server", version=VERSION, lifespan=lifespan)
@@ -216,7 +230,7 @@ app = FastAPI(title="Lyd server", version=VERSION, lifespan=lifespan)
 
 @app.get("/health")
 def health():
-    return {"ok": True, "version": VERSION}
+    return {"ok": True, "version": VERSION, "ytdlp": ytdlp_version}
 
 
 # ---------------------------------------------------------------- devices / handoff
@@ -333,9 +347,10 @@ class SyncIn(BaseModel):
 
 @app.post("/v1/sync", dependencies=[Depends(auth)])
 def sync(s: SyncIn):
-    applied = 0
+    applied, latest = 0, now() + 60_000
     with db.tx() as c:
         for ch in s.changes:
+            ch.updatedAt = min(ch.updatedAt, latest)   # a device clock running ahead can't win every later conflict
             cur = c.execute("SELECT updated_at FROM entities WHERE kind=? AND key=?", (ch.kind, ch.key)).fetchone()
             if cur and cur["updated_at"] > ch.updatedAt:
                 continue  # we already have something newer
@@ -666,7 +681,7 @@ def cache():
     return cache_info()
 
 
-# ---------------------------------------------------------------- dashboard (https://…/spotube/dashboard?k=TOKEN)
+# ---------------------------------------------------------------- dashboard (https://qerope.me/lyd/dashboard, Pyd sign-in)
 
 def _ago(ms) -> str:
     if not ms:
@@ -739,17 +754,11 @@ def dashboard_json():
 
 
 @app.get("/dashboard", response_class=HTMLResponse)
-def dashboard(request: Request, k: str = ""):
-    # Opening it once with ?k=TOKEN stores a cookie and drops the token from the URL (and from browser history on refresh).
-    if TOKEN and k and secrets.compare_digest(k, TOKEN):
-        r = Response(status_code=303, headers={"Location": "dashboard"})
-        r.set_cookie("spotube_dash", hashlib.sha256(f"{TOKEN}:dash".encode()).hexdigest(), max_age=90 * 86400, path="/spotube/",
-                     httponly=True, secure=True, samesite="strict")
-        return r
-    ck = request.cookies.get("spotube_dash", "")
-    if not TOKEN or not secrets.compare_digest(ck, hashlib.sha256(f"{TOKEN}:dash".encode()).hexdigest()):
+def dashboard(request: Request):
+    # nginx signs the browser in through Pyd (auth_request) and sets X-Pyd-User; the rest of /spotube/ clears it.
+    if not request.headers.get("x-pyd-user"):
         return HTMLResponse("<!doctype html><meta name=viewport content='width=device-width'><body style='font:16px system-ui;background:#000;color:#ccc;padding:40px'>"
-                            "Add <code>?k=YOUR_TOKEN</code> to the URL.</body>", status_code=401)
+                            "Not signed in.</body>", status_code=401)
     d = dashboard_data()
     c, dk, y, a, pl = d["cache"], d["disk"], d["youtube"], d["audio24"], d["plays"]
     pct = lambda x, t: min(100, round(100 * x / t)) if t else 0
@@ -775,7 +784,7 @@ def dashboard(request: Request, k: str = ""):
     top_rows = rows(d["topWeek"], lambda r: f"<tr><td>{_e(r['title'])}<div class=dim>{_e(r['artist'])}</div></td><td class='r'>{r['n']}</td></tr>")
     ent = " · ".join(f"{v} {_e(k)}" for k, v in sorted(d["entities"].items())) or "none"
     return f"""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<meta http-equiv=refresh content=20><title>Spotube Server</title><style>
+<meta http-equiv=refresh content=20><title>Lyd Server</title><style>
 :root{{--bg:#0b0b0d;--card:#17171a;--line:#2a2a2e;--fg:#f2f2f4;--dim:#8e8e93;--red:#fa2d48;--ok:#30d158;--warn:#ffb340}}
 *{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,system-ui,sans-serif;padding:24px 16px}}
 main{{max-width:1100px;margin:auto}}h1{{font-size:26px;margin:0 0 4px}}h2{{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:0 0 12px}}
@@ -788,7 +797,7 @@ table{{width:100%;border-collapse:collapse}}td{{padding:7px 6px;border-top:1px s
 .dot{{display:inline-block;width:8px;height:8px;border-radius:50%;background:#48484a;margin-right:8px}}.dot.on{{background:var(--ok)}}
 .two{{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));margin-bottom:14px}}
 </style></head><body><main>
-<h1>Spotube Server</h1><div class=sub>v{VERSION} · up {up // 86400}d {up % 86400 // 3600}h {up % 3600 // 60}m · yt-dlp {_e(y["ytdlp"])} · refreshes every 20 s</div>
+<h1>Lyd Server</h1><div class=sub>{_e(VERSION)} · up {up // 86400}d {up % 86400 // 3600}h {up % 3600 // 60}m · yt-dlp {_e(y["ytdlp"])}</div>
 <div class=grid>
  <div class=card><h2>Music cache</h2><div class=big>{_gb(c["bytes"])}</div><div class=bar><i style="width:{pct(c["bytes"], c["limit"])}%"></i></div><div class=dim>{c["files"]} songs · room for {_gb(c["limit"])} (disk minus {_gb(MIN_FREE)} reserve)</div></div>
  <div class=card><h2>Disk</h2><div class=big>{_gb(dk["free"])} free</div><div class=bar><i style="width:{pct(dk["used"], dk["total"])}%"></i></div><div class=dim>{_gb(dk["used"])} of {_gb(dk["total"])} used · DB {_gb(d["db"])}</div></div>
@@ -801,5 +810,5 @@ table{{width:100%;border-collapse:collapse}}td{{padding:7px 6px;border-top:1px s
 <div class="card" style="margin-bottom:14px"><h2>Devices</h2><table>{dev_rows}</table></div>
 <div class=two><div class=card><h2>Recent plays</h2><table>{play_rows}</table></div><div class=card><h2>Top songs · 7 days</h2><table>{top_rows}</table></div></div>
 <div class=card style="margin-bottom:14px"><h2>Audio requests</h2><table>{log_rows}</table></div>
-<div class=card><h2>Cached songs · {c["files"]} · oldest-streamed are removed first</h2><table>{cache_rows}</table></div>
+<div class=card><h2>Cached songs · {c["files"]}</h2><table>{cache_rows}</table></div>
 </main></body></html>"""

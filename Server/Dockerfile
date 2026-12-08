@@ -4,7 +4,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl unz
  && rm -rf /var/lib/apt/lists/* \
  && curl -fsSL "https://github.com/denoland/deno/releases/latest/download/deno-$(uname -m)-unknown-linux-gnu.zip" -o /tmp/d.zip \
  && unzip -q /tmp/d.zip -d /usr/local/bin && rm /tmp/d.zip
-RUN pip install --no-cache-dir "fastapi>=0.115" "uvicorn[standard]>=0.30" yt-dlp
+# yt-dlp is fixed per image (YTDLP_VERSION, latest when empty); lyd-rebuild on the host makes a new image when one is out.
+ARG YTDLP_VERSION=
+RUN pip install --no-cache-dir "fastapi>=0.115" "uvicorn[standard]>=0.30" "yt-dlp${YTDLP_VERSION:+==$YTDLP_VERSION}"
+ARG VERSION=dev
+ENV LYD_VERSION=$VERSION
 COPY app /app
 WORKDIR /app
 EXPOSE 8770
