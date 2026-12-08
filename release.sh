@@ -144,4 +144,8 @@ if [[ -z "${NO_ALTSTORE:-}" ]]; then
   fi
 fi
 
+# Pyd's Apps tab on the iPhone re-signs Lyd from this build (best effort).
+if ssh -o BatchMode=yes -o ConnectTimeout=10 "$SERVER" "docker exec -i pyd python admin.py add-ipa" < "$IPA"; then :
+else warn "Couldn't add the build to Pyd's Apps list (the release is done)."; fi
+
 printf '\n\033[32mDone:\033[0m %s\n' "$(gh release view "$TAG" --repo "$REPO" --json url --jq .url)"

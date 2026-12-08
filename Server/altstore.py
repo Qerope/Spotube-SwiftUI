@@ -40,9 +40,9 @@ app.update({
     "iconURL": BASE + "icon.png",
     "tintColor": "#FA2D48",
     "category": "entertainment",
-    "screenshotURLs": [],
+    "screenshotURLs": [BASE + p.name for p in sorted(DIR.glob("screenshot-*.png"))],
     "appPermissions": {"entitlements": [], "privacy": {
-        "NSLocalNetworkUsageDescription": "Used for AirPlay and streaming from your Spotube server."}},
+        "NSLocalNetworkUsageDescription": "Used for AirPlay and streaming from your Lyd server."}},
 })
 versions = [v for v in app.get("versions", []) if v.get("version") != version]
 versions.insert(0, {
