@@ -91,13 +91,13 @@ import AVFoundation
 }
 
 enum Theme {
-    static let defaultAccent = "Red"
+    static let defaultAccent = "Violet"
     /// Apple Music red (#FA2D48).
     static let red = Color(red: 250 / 255, green: 45 / 255, blue: 72 / 255)
     static let accents: [(String, Color)] = [
-        ("Red", red), ("Green", Color(red: 0.12, green: 0.84, blue: 0.38)),
+        ("Violet", Color(red: 157 / 255, green: 139 / 255, blue: 1)), ("Red", red), ("Green", Color(red: 0.12, green: 0.84, blue: 0.38)),
         ("Pink", Color(red: 1, green: 0.33, blue: 0.6)), ("Orange", .orange), ("Yellow", .yellow),
-        ("Blue", Color(red: 0.25, green: 0.55, blue: 1)), ("Purple", Color(red: 0.62, green: 0.4, blue: 1)), ("Teal", .teal),
+        ("Blue", Color(red: 0.25, green: 0.55, blue: 1)), ("Teal", .teal),
     ]
     static func color(_ name: String) -> Color { accents.first { $0.0 == name }?.1 ?? accents[0].1 }
     #if os(macOS)
