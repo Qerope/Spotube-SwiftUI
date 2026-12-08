@@ -21,6 +21,7 @@ import shutil
 import sqlite3
 import threading
 import time
+import urllib.parse
 from collections import Counter, defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -753,14 +754,34 @@ def dashboard_json():
     return dashboard_data()
 
 
+_HERE = Path(__file__).parent
+_LP_CSS = (_HERE / "letterpress.css").read_text()   # the Letterpress kit (hamed-uikit), copied in by its sync.py
+_MARK = (_HERE / "mark-L.svg").read_text().strip()
+_FAVICON = '<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,' + urllib.parse.quote((_HERE / "favicon-L.svg").read_text().strip()) + '">'
+_LYD_CSS = """
+.nav .wrap { min-height: 64px; flex-wrap: wrap; gap: 4px 24px; }
+main.wrap { padding-bottom: 72px; }
+h1.title { font-size: clamp(44px, 7vw, 72px); margin: 48px 0 32px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 24px 32px; border-top: 2px solid var(--ink); padding-top: 16px; margin-bottom: 32px; }
+.stats .big { font-size: clamp(30px, 3.4vw, 42px); }
+.stats .progress { margin: 10px 0 6px; }
+.big small { font: 400 16px var(--serif); }
+.r { text-align: right; white-space: nowrap; }
+.table td { vertical-align: top; }
+.two { display: grid; gap: 0 48px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); }
+.sh { margin-top: 48px; }
+.foot { margin-top: 48px; }
+.signed-out { padding-top: 96px; display: grid; justify-items: start; gap: 20px; }
+"""
+
+
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request):
     # nginx signs the browser in through Pyd (auth_request) and sets X-Pyd-User; the rest of /spotube/ clears it.
     if not request.headers.get("x-pyd-user"):
-        return HTMLResponse("<!doctype html><meta name=viewport content='width=device-width'><meta name=color-scheme content='light dark'>"
-                            "<body style='margin:0;padding:40px 24px;background:light-dark(#f7f7f5,#0c0c0e);color:light-dark(#111113,#f3f3f4);"
-                            "font:16px/1.45 \"Helvetica Neue\",Helvetica,Arial,sans-serif'><h1 style='font-size:40px;letter-spacing:-.03em;margin:0'>Not signed in</h1></body>",
-                            status_code=401)
+        return HTMLResponse(f"""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Lyd Server</title>{_FAVICON}<style>{_LP_CSS}{_LYD_CSS}</style></head><body><main class="wrap signed-out">
+<span class="mark lg">{_MARK}</span><h1>Not signed in</h1><a class="btn primary" href="/spotube/dashboard">Try again</a></main></body></html>""", status_code=401)
     d = dashboard_data()
     c, dk, y, a, pl = d["cache"], d["disk"], d["youtube"], d["audio24"], d["plays"]
     pct = lambda x, t: min(100, round(100 * x / t)) if t else 0
@@ -768,57 +789,41 @@ def dashboard(request: Request):
     hit = f"{round(100 * a['hits'] / a['requests'])}%" if a["requests"] else "–"
     helpers = sum(1 for x in d["devices"] if x["helper"])
     if y["blocked"]:
-        yts, ytc = f"Blocked on server · {'using ' + str(helpers) + ' Mac helper' + ('s' if helpers != 1 else '') if helpers else 'no Mac helper online!'}", "warn" if helpers else "bad"
+        yts, ytc = f"Blocked on server · {'using ' + str(helpers) + ' Mac helper' + ('s' if helpers != 1 else '') if helpers else 'no Mac helper online'}", "warn" if helpers else "bad"
     else:
-        yts, ytc = ("OK · last server download " + _ago(y["last_ok"])) if y["last_ok"] else "Not tried yet", "dim"
-    rows = lambda items, f: "".join(f(i) for i in items) or "<tr><td class=dim colspan=9>Nothing yet</td></tr>"
-    dev_rows = rows(d["devices"], lambda x: f"""<tr><td><span class='dot {"on" if x["online"] else ""}'></span>{_e(x["name"])}</td>
-        <td class=dim>{_e(x["platform"])} {_e(x["version"])}</td><td>{"<span class=pill>helper</span>" if x["helper"] else ""}</td>
-        <td>{("▶ " if x["playing"] else "") + _e(x["track"])}</td><td class='dim r'>{_ago(x["seen"])}</td></tr>""")
-    log_rows = rows(d["audioLog"], lambda r: f"""<tr><td class=dim>{_ago(r["at"])}</td><td><a href='https://youtu.be/{_e(r["video_id"])}'>{_e(r["video_id"])}</a></td>
-        <td>{_e(r["dev"])}</td><td>{"<span class='pill bad'>error</span> " + _e(r["error"]) if r["error"] else ("<span class=pill>cache</span>" if r["cache_hit"] else "<span class='pill warn'>fetched</span>")}</td>
-        <td class='dim r'>{r["ms"]} ms</td></tr>""")
-    play_rows = rows(d["recentPlays"], lambda r: f"""<tr><td class=dim>{_ago(r["started_at"])}</td><td>{_e(r["title"])}<div class=dim>{_e(r["artist"])}</div></td>
-        <td>{_e(r["dev"])}</td><td class='dim r'>{int((r["listened"] or 0) // 60)}:{int((r["listened"] or 0) % 60):02d}{" · skipped" if r["skipped"] else ""}</td></tr>""")
-    cache_rows = rows(d["cached"], lambda r: f"""<tr><td>{_e(r["title"] or "Unknown song")}<div class=dim>{_e(r["artist"] or "")}
-        <a class=dim href='https://youtu.be/{_e(r["video_id"])}'>{_e(r["video_id"])}</a></div></td>
-        <td class='dim r'>{_gb(r["bytes"])}</td><td class='dim r'>{r["hits"]} plays</td><td class='dim r'>{_ago(r["last_access"])}</td></tr>""")
-    top_rows = rows(d["topWeek"], lambda r: f"<tr><td>{_e(r['title'])}<div class=dim>{_e(r['artist'])}</div></td><td class='r'>{r['n']}</td></tr>")
+        yts, ytc = ("OK · last server download " + _ago(y["last_ok"])) if y["last_ok"] else "Not tried yet", ""
+    rows = lambda items, f: "".join(f(i) for i in items) or "<tr><td class=muted colspan=9>Nothing yet</td></tr>"
+    dev_rows = rows(d["devices"], lambda x: f"""<tr><td><span class='dot {"ok" if x["online"] else ""}'></span> {_e(x["name"])}</td>
+        <td class=muted>{_e(x["platform"])} {_e(x["version"])}</td><td>{"<span class='tag accent'>helper</span>" if x["helper"] else ""}</td>
+        <td>{("▶ " if x["playing"] else "") + _e(x["track"])}</td><td class='muted r'>{_ago(x["seen"])}</td></tr>""")
+    log_rows = rows(d["audioLog"], lambda r: f"""<tr><td class=muted>{_ago(r["at"])}</td><td><a href='https://youtu.be/{_e(r["video_id"])}'>{_e(r["video_id"])}</a></td>
+        <td>{_e(r["dev"])}</td><td>{"<span class='tag bad'>error</span> " + _e(r["error"]) if r["error"] else ("<span class=tag>cache</span>" if r["cache_hit"] else "<span class='tag warn'>fetched</span>")}</td>
+        <td class='muted r'>{r["ms"]} ms</td></tr>""")
+    play_rows = rows(d["recentPlays"], lambda r: f"""<tr><td class=muted>{_ago(r["started_at"])}</td><td>{_e(r["title"])}<div class=muted>{_e(r["artist"])}</div></td>
+        <td>{_e(r["dev"])}</td><td class='muted r'>{int((r["listened"] or 0) // 60)}:{int((r["listened"] or 0) % 60):02d}{" · skipped" if r["skipped"] else ""}</td></tr>""")
+    cache_rows = rows(d["cached"], lambda r: f"""<tr><td>{_e(r["title"] or "Unknown song")}<div class=muted>{_e(r["artist"] or "")}
+        <a class=muted href='https://youtu.be/{_e(r["video_id"])}'>{_e(r["video_id"])}</a></div></td>
+        <td class='muted r'>{_gb(r["bytes"])}</td><td class='muted r'>{r["hits"]} plays</td><td class='muted r'>{_ago(r["last_access"])}</td></tr>""")
+    top_rows = rows(d["topWeek"], lambda r: f"<tr><td>{_e(r['title'])}<div class=muted>{_e(r['artist'])}</div></td><td class='r'>{r['n']}</td></tr>")
     ent = " · ".join(f"{v} {_e(k)}" for k, v in sorted(d["entities"].items())) or "none"
+    meter = lambda v: f"<div class=progress role=progressbar aria-valuenow={v} aria-valuemin=0 aria-valuemax=100><i style='width:{v}%'></i></div>"
+    sec = lambda n, label: f"<div class=sh><span class=no>{n:02d}</span><span class=label>{label}</span></div>"
     return f"""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<meta http-equiv=refresh content=20><title>Lyd Server</title><style>
-/* Swiss violet: Hamed-Toolkit/design/swiss.css */
-:root{{--bg:#f7f7f5;--fg:#111113;--dim:#55555c;--dim2:#8b8b93;--line:#e4e3e0;--strong:#111113;--acc:#5b3df5;--wash:rgb(91 61 245/.10);--ok:#1a8f4c;--warn:#b86e00;--red:#d4291c;color-scheme:light dark}}
-@media (prefers-color-scheme:dark){{:root{{--bg:#0c0c0e;--fg:#f3f3f4;--dim:#a5a5ad;--dim2:#70707a;--line:#26262b;--strong:#f3f3f4;--acc:#9d8bff;--wash:rgb(157 139 255/.16);--ok:#3fc47a;--warn:#e0a33a;--red:#ff6a5c}}}}
-*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 "Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;-webkit-font-smoothing:antialiased;padding:40px 24px 72px}}
-main{{max-width:1200px;margin:auto}}h1{{font-size:56px;line-height:1;letter-spacing:-.04em;margin:0 0 12px}}
-h2{{font-size:12px;font-weight:500;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 12px}}
-.sub{{color:var(--dim);margin-bottom:40px;font-variant-numeric:tabular-nums}}
-.grid{{display:grid;gap:0 32px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin-bottom:24px}}
-.card{{border-top:2px solid var(--strong);padding:14px 0 28px;overflow:auto}}
-.big{{font-size:36px;line-height:1.1;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}}
-.grid .card:first-child .big{{color:var(--acc)}}
-.bar{{height:4px;background:var(--line);margin:12px 0 8px;overflow:hidden}}.bar i{{display:block;height:100%;background:var(--acc)}}
-table{{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}}td{{padding:10px 8px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}}
-.dim{{color:var(--dim)}}.r{{text-align:right;white-space:nowrap}}a{{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}}
-.ok{{color:var(--ok)}}.warn{{color:var(--warn)}}.bad{{color:var(--red)}}
-.pill{{font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.08em;color:var(--dim2);white-space:nowrap}}.pill.warn{{color:var(--warn)}}.pill.bad{{color:var(--red)}}
-.dot{{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--dim2);margin-right:10px;vertical-align:1px}}.dot.on{{background:var(--ok)}}
-.two{{display:grid;gap:0 48px;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr))}}
-main>.card,.two .card{{margin-bottom:24px}}
-</style></head><body><main>
-<h1>Lyd Server</h1><div class=sub>{_e(VERSION)} · up {up // 86400}d {up % 86400 // 3600}h {up % 3600 // 60}m · yt-dlp {_e(y["ytdlp"])}</div>
-<div class=grid>
- <div class=card><h2>Music cache</h2><div class=big>{_gb(c["bytes"])}</div><div class=bar><i style="width:{pct(c["bytes"], c["limit"])}%"></i></div><div class=dim>{c["files"]} songs · room for {_gb(c["limit"])} (disk minus {_gb(MIN_FREE)} reserve)</div></div>
- <div class=card><h2>Disk</h2><div class=big>{_gb(dk["free"])} free</div><div class=bar><i style="width:{pct(dk["used"], dk["total"])}%"></i></div><div class=dim>{_gb(dk["used"])} of {_gb(dk["total"])} used · DB {_gb(d["db"])}</div></div>
- <div class=card><h2>YouTube</h2><div class="big {ytc}" style="font-size:20px;letter-spacing:-.01em">{_e(yts)}</div><div class=dim style="margin-top:8px">{y["server"]} by server · {y["helper"]} by Mac helpers · {y["failed"]} failed (since restart)</div>
-  {f'<div class=dim style="margin-top:6px">Last error {_ago(y["last_error_at"])}: {_e(y["last_error"][:140])}</div>' if y["last_error"] else ""}</div>
- <div class=card><h2>Streaming · 24 h</h2><div class=big>{a["requests"]}</div><div class=dim>requests · {hit} from cache · avg {a["avgMs"]} ms · {a["errors"]} errors</div></div>
- <div class=card><h2>Listening</h2><div class=big>{pl["day"]} <span class=dim style="font-size:14px;font-weight:400">today</span></div><div class=dim>{pl["week"]} plays · {pl["hoursWeek"]} h this week · {pl["total"]} all time</div></div>
- <div class=card><h2>Synced data</h2><div class=dim>{ent}</div></div>
+<meta http-equiv=refresh content=20><title>Lyd Server</title>{_FAVICON}<style>{_LP_CSS}{_LYD_CSS}</style></head><body>
+<header class=nav><div class=wrap><span class=brand><span class=mark>{_MARK}</span>Lyd</span><span class="muted num">{_e(VERSION)} · up {up // 86400}d {up % 86400 // 3600}h {up % 3600 // 60}m · yt-dlp {_e(y["ytdlp"])}</span></div></header>
+<main class=wrap>
+<h1 class=title>Server</h1>
+<div class=stats>
+ <div class="stat key"><span class=label>Music cache</span><div class=big>{_gb(c["bytes"])}</div>{meter(pct(c["bytes"], c["limit"]))}<div class=delta>{c["files"]} songs · room for {_gb(c["limit"])} (disk minus {_gb(MIN_FREE)} reserve)</div></div>
+ <div class=stat><span class=label>Disk</span><div class=big>{_gb(dk["free"])} free</div>{meter(pct(dk["used"], dk["total"]))}<div class=delta>{_gb(dk["used"])} of {_gb(dk["total"])} used · DB {_gb(d["db"])}</div></div>
+ <div class=stat><span class=label>Streaming · 24 h</span><div class=big>{a["requests"]}</div><div class=delta>requests · {hit} from cache · avg {a["avgMs"]} ms · {a["errors"]} errors</div></div>
+ <div class=stat><span class=label>Listening</span><div class=big>{pl["day"]} <small class=muted>today</small></div><div class=delta>{pl["week"]} plays · {pl["hoursWeek"]} h this week · {pl["total"]} all time</div></div>
 </div>
-<div class="card" style="margin-bottom:14px"><h2>Devices</h2><table>{dev_rows}</table></div>
-<div class=two><div class=card><h2>Recent plays</h2><table>{play_rows}</table></div><div class=card><h2>Top songs · 7 days</h2><table>{top_rows}</table></div></div>
-<div class=card style="margin-bottom:14px"><h2>Audio requests</h2><table>{log_rows}</table></div>
-<div class=card><h2>Cached songs · {c["files"]}</h2><table>{cache_rows}</table></div>
+<div class="alert {ytc or 'ok'}"><span class=label>YouTube</span><span class=msg>{_e(yts)}</span><span class="act muted small">{y["server"]} by server · {y["helper"]} by Mac helpers · {y["failed"]} failed since restart</span></div>
+{f'<p class="muted small">Last error {_ago(y["last_error_at"])}: {_e(y["last_error"][:140])}</p>' if y["last_error"] else ""}
+{sec(1, "Devices")}<table class=table>{dev_rows}</table>
+<div class=two><div>{sec(2, "Recent plays")}<table class=table>{play_rows}</table></div><div>{sec(3, "Top songs · 7 days")}<table class=table>{top_rows}</table></div></div>
+{sec(4, "Audio requests")}<table class=table>{log_rows}</table>
+{sec(5, f"Cached songs · {c['files']}")}<table class=table>{cache_rows}</table>
+<p class="muted small foot">Synced data: {ent}</p>
 </main></body></html>"""
