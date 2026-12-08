@@ -3,15 +3,18 @@
 # The running image is kept as lyd-server:previous, and comes back if the new one isn't healthy within 2 minutes.
 set -euo pipefail
 cd /opt/spotube
+# PyPI says 2026.12.6 where yt-dlp prints 2026.12.06: compare without leading zeros.
+norm() { python3 -c 'import sys; print(".".join(str(int(p)) if p.isdigit() else p for p in sys.argv[1].split(".")))' "$1"; }
 new=$(curl -fsS --max-time 20 https://pypi.org/pypi/yt-dlp/json | python3 -c 'import json, sys; print(json.load(sys.stdin)["info"]["version"])')
 cur=$(docker exec spotube yt-dlp --version 2>/dev/null || true)
-[ -n "$new" ] && [ "$new" != "$cur" ] || exit 0
+[ -n "$new" ] && [ "$(norm "$new")" != "$(norm "$cur")" ] || exit 0
 export LYD_VERSION=$(docker exec spotube printenv LYD_VERSION 2>/dev/null || echo dev) YTDLP_VERSION=$new
 docker tag "$(docker inspect -f '{{.Image}}' spotube)" lyd-server:previous
 docker compose build -q
 docker compose up -d --no-build
 for _ in $(seq 60); do
-  if curl -fs --max-time 3 http://127.0.0.1:8770/health | grep -q "\"ytdlp\":\"$new\""; then
+  running=$(curl -fs --max-time 3 http://127.0.0.1:8770/health | python3 -c 'import json, sys; print(json.load(sys.stdin)["ytdlp"])' 2>/dev/null || true)
+  if [ -n "$running" ] && [ "$(norm "$running")" = "$(norm "$new")" ]; then
     docker image prune -f --filter label=app=spotube >/dev/null
     echo "yt-dlp $cur -> $new"; exit 0
   fi
