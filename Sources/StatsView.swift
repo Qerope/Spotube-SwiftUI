@@ -21,7 +21,7 @@ struct StatsView: View {
                     else { content(s) }
                 } else if let err {
                     EmptyState(title: cloud.enabled ? "Couldn't Load Stats" : "Server Needed", icon: "chart.bar.xaxis",
-                               message: cloud.enabled ? err : "Replay uses your Spotube server's listening history. Set it up in Settings → Server.")
+                               message: cloud.enabled ? err : "Replay uses your Lyd server's listening history. Set it up in Settings → Server.")
                 } else { ProgressView().frame(maxWidth: .infinity).padding(60) }
             }.padding(.vertical, 16)
         }

@@ -25,6 +25,7 @@
 			<string>dev.qerope.SpotubeLite</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>lyd</string>
 				<string>spotubelite</string>
 			</array>
 		</dict>
@@ -34,7 +35,7 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.music</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Used for AirPlay and streaming from your Spotube server.</string>
+	<string>Used for AirPlay and streaming from your Lyd server.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>

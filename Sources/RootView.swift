@@ -117,9 +117,9 @@ struct RootView: View {
                 #endif
             }
             .onOpenURL { u in
-                // spotubelite://nowplaying (widget / Live Activity tap)
+                // lyd:// or spotubelite://nowplaying (widget / Live Activity tap)
                 if u.host() == "nowplaying" { if Player.shared.current != nil { router.showFull = true }; return }
-                // spotubelite://pair?url=…&token=… (from the QR code in Settings on another device)
+                // lyd://pair?url=…&token=… (from the QR code in Settings on another device)
                 guard u.host() == "pair", let q = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems,
                       let url = q.first(where: { $0.name == "url" })?.value, let token = q.first(where: { $0.name == "token" })?.value else { return }
                 Cloud.shared.url = url; Cloud.shared.token = token

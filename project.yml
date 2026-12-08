@@ -12,8 +12,8 @@ targets:
         UILaunchScreen: { UIColorName: "" }
         CFBundleDisplayName: Lyd
         LSApplicationCategoryType: public.app-category.music
-        NSLocalNetworkUsageDescription: Used for AirPlay and streaming from your Spotube server.
-        CFBundleURLTypes: [{ CFBundleURLName: dev.qerope.SpotubeLite, CFBundleURLSchemes: [spotubelite] }]
+        NSLocalNetworkUsageDescription: Used for AirPlay and streaming from your Lyd server.
+        CFBundleURLTypes: [{ CFBundleURLName: dev.qerope.SpotubeLite, CFBundleURLSchemes: [lyd, spotubelite] }]
         NSSupportsLiveActivities: true
     entitlements:
       path: Sources/App.entitlements

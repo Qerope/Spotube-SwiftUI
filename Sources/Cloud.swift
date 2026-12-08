@@ -76,14 +76,14 @@ struct Stats: Codable {
 
 struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var device: String?; var context: PlayContext? }
 
-/// Client for the Spotube server: sync, events, handoff, server streaming and the Mac "helper" role.
+/// Client for the Lyd server: sync, events, handoff, server streaming and the Mac "helper" role.
 @MainActor @Observable final class Cloud {
     static let shared = Cloud()
     enum Status: Equatable { case off, connecting, online, offline(String) }
     struct Config: Codable { var url: String; var token: String }
 
     var url: String { didSet { UserDefaults.standard.set(url, forKey: "cloud.url"); reconnect() } }
-    var token: String { didSet { UserDefaults.standard.set(token, forKey: "cloud.token"); reconnect() } }
+    var token: String { didSet { Cloud.saveToken(token); reconnect() } }
     var status: Status = .off
     var devices: [Device] = []
     var cacheInfo: CacheInfo?
@@ -123,7 +123,7 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
         let bundled = Bundle.main.url(forResource: "server", withExtension: "json")
             .flatMap { try? JSONDecoder().decode(Config.self, from: Data(contentsOf: $0)) }
         url = UserDefaults.standard.string(forKey: "cloud.url") ?? bundled?.url ?? ""
-        token = UserDefaults.standard.string(forKey: "cloud.token") ?? bundled?.token ?? ""
+        token = Cloud.loadToken() ?? bundled?.token ?? ""
         if let id = UserDefaults.standard.string(forKey: "cloud.device") { deviceID = id }
         else { deviceID = UUID().uuidString; UserDefaults.standard.set(deviceID, forKey: "cloud.device") }
         #if os(macOS)
@@ -132,6 +132,25 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
         deviceName = UIDevice.current.name
         #endif
     }
+
+    #if os(iOS)
+    // iOS keeps the token in the Keychain; older builds kept it in UserDefaults, moved over on first launch.
+    private static func loadToken() -> String? {
+        if let t = Keychain.get("cloud.token") { return t }
+        guard let t = UserDefaults.standard.string(forKey: "cloud.token") else { return nil }
+        Keychain.set("cloud.token", t)
+        if Keychain.get("cloud.token") == t { UserDefaults.standard.removeObject(forKey: "cloud.token") }
+        return t
+    }
+    private static func saveToken(_ t: String) {
+        Keychain.set("cloud.token", t)
+        if Keychain.get("cloud.token") == t { UserDefaults.standard.removeObject(forKey: "cloud.token") } else { UserDefaults.standard.set(t, forKey: "cloud.token") }
+    }
+    #else
+    // shortcut: macOS stays on UserDefaults, because ad-hoc signed builds would trigger a Keychain prompt after every update; move once releases are always Developer ID signed.
+    private static func loadToken() -> String? { UserDefaults.standard.string(forKey: "cloud.token") }
+    private static func saveToken(_ t: String) { UserDefaults.standard.set(t, forKey: "cloud.token") }
+    #endif
 
     func start() {
         guard loops.isEmpty, enabled else { if !enabled { status = .off }; return }
@@ -175,10 +194,15 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
 
     func hello() async {
         struct Hello: Codable { var id, name, platform, appVersion: String }
-        struct Resp: Codable { var streamKey: String; var devices: [Device]; var cache: CacheInfo; var commands: [RemoteCommand] }
+        struct Resp: Codable { var time: Int64?; var streamKey: String; var devices: [Device]; var cache: CacheInfo; var commands: [RemoteCommand] }
         do {
             let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+            let t0 = Int64(Date().timeIntervalSince1970 * 1000)
             let r: Resp = try await send("POST", "/v1/hello", Hello(id: deviceID, name: deviceName, platform: platform, appVersion: v))
+            if let st = r.time {
+                let t1 = Int64(Date().timeIntervalSince1970 * 1000), off = st - (t0 + t1) / 2
+                if t1 - t0 < 5000 { clockOffsetMs = abs(off) > 2000 ? off : 0 }   // ignore slow round trips and small drift
+            }
             streamKey = r.streamKey; UserDefaults.standard.set(r.streamKey, forKey: "cloud.streamKey")
             devices = r.devices; cacheInfo = r.cache; status = .online
             r.commands.forEach(handle)

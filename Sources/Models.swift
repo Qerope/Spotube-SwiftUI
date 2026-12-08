@@ -113,7 +113,9 @@ extension Array where Element == Track {
     var mosaic: [String] { var seen = Set<String>(); return compactMap(\.art).filter { seen.insert($0).inserted }.prefix(4).map { $0 } }
 }
 
-let nowMs: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
+/// Server time offset (ms), set from /v1/hello so sync timestamps are right even when this device's clock is off.
+nonisolated(unsafe) var clockOffsetMs: Int64 = 0
+let nowMs: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) + clockOffsetMs }
 
 /// Small JSON persistence in Application Support.
 enum Store {

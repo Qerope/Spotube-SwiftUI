@@ -32,7 +32,6 @@ struct SettingsView: View {
                         Button("Log In to Spotify") { run(p, "login") }
                     }
                 }
-                Text("Your login syncs to all your devices through your server, so you only log in once.").font(.footnote).foregroundStyle(.secondary)
             }
 
             Section {
@@ -56,12 +55,8 @@ struct SettingsView: View {
                 if cloud.enabled { PairCode(url: cloud.url, token: cloud.token) }
                 #if os(macOS)
                 Toggle("Fetch songs for my other devices", isOn: $cloud.helper)
-                Text("When YouTube blocks the server, it asks this Mac to fetch the song with yt-dlp and upload it. Songs you play here are shared with the server cache too.")
-                    .font(.footnote).foregroundStyle(.secondary)
                 #endif
-            } header: { Text("Server") } footer: {
-                Text("Syncs your favorites, playlists, library, Spotify login, song matches and listening history, and streams music when it isn't cached on this device.")
-            }
+            } header: { Text("Server") }
 
             if !cloud.devices.isEmpty {
                 Section("Devices") {
@@ -196,24 +191,20 @@ extension Binding where Value == String {
 
 import CoreImage.CIFilterBuiltins
 
-/// QR code another device scans with its camera to connect to the same server (spotubelite://pair?…).
+/// QR code another device scans with its camera to connect to the same server (lyd://pair?…).
 struct PairCode: View {
     let url: String; let token: String
     @State private var show = false
     var body: some View {
         DisclosureGroup("Connect Another Device", isExpanded: $show) {
             if let img = qr {
-                HStack(spacing: 16) {
-                    Image(decorative: img, scale: 1).interpolation(.none).resizable().frame(width: 160, height: 160)
-                        .padding(8).background(.white, in: RoundedRectangle(cornerRadius: 8))
-                    Text("Scan with your iPhone's Camera to connect it to your server: favorites, playlists, Spotify login and history sync instantly. The code contains your server token, so keep it private.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }.padding(.vertical, 6)
+                Image(decorative: img, scale: 1).interpolation(.none).resizable().frame(width: 160, height: 160)
+                    .padding(8).background(.white, in: RoundedRectangle(cornerRadius: 8)).padding(.vertical, 6)
             }
         }
     }
     private var qr: CGImage? {
-        var c = URLComponents(); c.scheme = "spotubelite"; c.host = "pair"
+        var c = URLComponents(); c.scheme = "lyd"; c.host = "pair"
         c.queryItems = [.init(name: "url", value: url), .init(name: "token", value: token)]
         let f = CIFilter.qrCodeGenerator(); f.message = Data((c.url?.absoluteString ?? "").utf8); f.correctionLevel = "M"
         guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)) else { return nil }
