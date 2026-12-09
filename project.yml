@@ -6,7 +6,7 @@ targets:
   SpotubeLite:
     type: application
     supportedDestinations: [macOS, iOS]
-    sources: [Sources, { path: Plugins, buildPhase: resources }, { path: Config/server.json, buildPhase: resources, optional: true }]
+    sources: [Sources, { path: Icon/AppIcon.icon, buildPhase: resources }, { path: Plugins, buildPhase: resources }, { path: Config/server.json, buildPhase: resources, optional: true }]
     info:
       path: Sources/Info.plist
       properties:
