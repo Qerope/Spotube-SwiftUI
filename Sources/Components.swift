@@ -1,4 +1,5 @@
 import SwiftUI
+import Letterpress
 
 // MARK: - Artwork
 
@@ -6,19 +7,19 @@ struct Art: View {
     let url: String?
     var size: CGFloat? = 48
     var radius: CGFloat? = nil
+    /// Picks the pigment of the print shown while there is no picture.
+    var key: String? = nil
     /// false = fill whatever frame it's given (headers, backgrounds) instead of a square.
     var square = true
     @State private var img: PlatformImage?
 
     var body: some View {
-        Color(white: 0.1)
-            .overlay {
-                if let img { Image(platformImage: img).resizable().scaledToFill().transition(.opacity) }
-                else { Image(systemName: "music.note").font(.system(size: (size ?? 120) * 0.3)).foregroundStyle(.white.opacity(0.18)) }
-            }
+        PrintArt(key: key ?? url ?? "")
+            .overlay { if let img { Image(platformImage: img).resizable().scaledToFill().transition(.opacity) } }
             .frame(width: size, height: size)
             .aspectRatio(square ? 1 : nil, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: radius ?? max(3, (size ?? 200) / 12), style: .continuous))
+            .clipShape(artShape)
+            .overlay(artShape.stroke(LP.ink.opacity(0.28), lineWidth: 1))
             .task(id: url) {
                 guard let url else { img = nil; return }
                 if let c = ImageStore.shared.cached(url) { img = c; return }
@@ -26,6 +27,11 @@ struct Art: View {
                 withAnimation(.easeOut(duration: 0.2)) { img = i }
             }
     }
+}
+
+extension Art {
+    /// Albums and songs are square plates; artists keep a round medallion.
+    var artShape: AnyShape { (radius ?? 0) >= (size ?? 200) / 2 - 0.5 && radius != nil ? AnyShape(Circle()) : AnyShape(Rectangle()) }
 }
 
 /// Cover for any collection: artwork, a 2×2 mosaic (your playlists, mixes) or a generated gradient tile.
@@ -39,7 +45,7 @@ struct CollectionArt: View {
         let mosaic = c.type == .local ? (lib.tracks(ofPlaylist: c.id).mosaic) : (c.mosaic ?? [])
         Group {
             if c.isArtist {
-                Art(url: c.art, size: size, radius: (size ?? 400) / 2)
+                Art(url: c.art, size: size, radius: (size ?? 400) / 2, key: c.id)
             } else if mosaic.count >= 4 {
                 let s = size.map { $0 / 2 }
                 VStack(spacing: 0) {
@@ -47,9 +53,9 @@ struct CollectionArt: View {
                     HStack(spacing: 0) { Art(url: mosaic[2], size: s, radius: 0); Art(url: mosaic[3], size: s, radius: 0) }
                 }
                 .frame(width: size, height: size).aspectRatio(1, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: radius ?? max(3, (size ?? 200) / 12), style: .continuous))
+                .overlay(Rectangle().stroke(LP.ink.opacity(0.28), lineWidth: 1))
             } else if let a = c.art ?? mosaic.first {
-                Art(url: a, size: size, radius: radius)
+                Art(url: a, size: size, radius: radius, key: c.id)
             } else {
                 generated
             }
@@ -57,17 +63,17 @@ struct CollectionArt: View {
     }
 
     private var generated: some View {
-        let (icon, colors): (String, [Color]) = switch c.type {
-        case .favorites, .spotifyLiked: ("heart.fill", [.pink, .purple])
-        case .downloads: ("arrow.down.circle.fill", [.green, .teal])
-        case .history: ("clock.fill", [.orange, .red])
-        case .mix: ("sparkles", [.indigo, .cyan])
-        default: ("music.note.list", [Color(white: 0.3), Color(white: 0.12)])
+        let icon: String = switch c.type {
+        case .favorites, .spotifyLiked: "heart"
+        case .downloads: "download"
+        case .history: "clock"
+        case .mix: "star"
+        default: "list"
         }
-        return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-            .overlay { Image(systemName: icon).font(.system(size: (size ?? 120) * 0.32, weight: .semibold)).foregroundStyle(.white.opacity(0.9)) }
+        return PrintArt(key: c.id)
+            .overlay { LPIcon(icon, size: max(16, (size ?? 120) * 0.2)).foregroundStyle(LP.ink).padding(max(6, (size ?? 120) * 0.1)).background(LP.surface).overlay(Rectangle().stroke(LP.ink, lineWidth: 1)) }
             .frame(width: size, height: size).aspectRatio(1, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: radius ?? max(3, (size ?? 200) / 12), style: .continuous))
+            .overlay(Rectangle().stroke(LP.ink.opacity(0.28), lineWidth: 1))
     }
 }
 
@@ -77,7 +83,7 @@ struct NowPlayingBars: View {
     var body: some View {
         Image(systemName: "waveform")
             .symbolEffect(.variableColor.iterative.reversing, options: .repeating, isActive: playing)
-            .foregroundStyle(.tint)
+            .foregroundStyle(LP.accent)
     }
 }
 
@@ -102,45 +108,46 @@ struct TrackRow: View {
         HStack(spacing: 12) {
             if let number {
                 ZStack {
-                    if isCurrent { NowPlayingBars(playing: player.playing) } else { Text("\(number)").foregroundStyle(.secondary) }
-                }.font(.callout.monospacedDigit()).frame(width: 26)
+                    if isCurrent { NowPlayingBars(playing: player.playing) } else { Text(String(format: "%02d", number)).foregroundStyle(LP.ink3) }
+                }.font(LP.display(15, .bold)).monospacedDigit().frame(width: 28)
             }
             if showArt {
-                Art(url: t.art, size: 44)
-                    .overlay { if isCurrent && number == nil { Color.black.opacity(0.45).overlay { NowPlayingBars(playing: player.playing) }.clipShape(RoundedRectangle(cornerRadius: 4)) } }
+                Art(url: t.art, size: 44, key: t.album ?? t.id)
+                    .overlay { if isCurrent && number == nil { LP.paper.opacity(0.72).overlay { NowPlayingBars(playing: player.playing) } } }
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(t.title).lineLimit(1).foregroundStyle(isCurrent ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                Text(t.title).font(LP.serif(17, isCurrent ? .semibold : .regular)).lineLimit(1).foregroundStyle(isCurrent ? LP.accent : LP.ink)
                 HStack(spacing: 4) {
                     if t.explicit { Image(systemName: "e.square.fill").font(.caption2) }
-                    if dl.items[t.id] != nil { Image(systemName: "arrow.down.circle.fill").font(.caption2).foregroundStyle(.tint) }
+                    if dl.items[t.id] != nil { LPIcon("download", size: 12).foregroundStyle(LP.accent) }
                     Text(t.artist).lineLimit(1)
-                }.font(.subheadline).foregroundStyle(.secondary)
+                }.font(LP.serif(14)).foregroundStyle(LP.ink2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             #if os(macOS)
             if showAlbum, let a = t.album {
-                Text(a).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).frame(width: 220, alignment: .leading)
+                Text(a).font(LP.serif(14)).foregroundStyle(LP.ink2).lineLimit(1).frame(width: 220, alignment: .leading)
             }
             #endif
-            if lib.isLiked(t) { Image(systemName: "heart.fill").font(.caption).foregroundStyle(.tint) }
-            if let trailing { Text(trailing).font(.caption).foregroundStyle(.secondary) }
-            else if let d = t.duration, d > 0 { Text(d.mmss).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+            if lib.isLiked(t) { Image(systemName: "heart.fill").font(.caption).foregroundStyle(LP.accent) }
+            if let trailing { Text(trailing).font(LP.display(14)).monospacedDigit().foregroundStyle(LP.ink2) }
+            else if let d = t.duration, d > 0 { Text(d.mmss).font(LP.display(14)).monospacedDigit().foregroundStyle(LP.ink2) }
             Menu { TrackMenu(t: t, playlistID: playlistID) } label: {
-                Image(systemName: "ellipsis").frame(width: 28, height: 28).contentShape(Rectangle())
+                LPIcon("more", size: 18).frame(width: 36, height: 44).contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(LP.ink2)
             #if os(macOS)
             .opacity(hover ? 1 : 0.35)
             #endif
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
+        .overlay(alignment: .bottom) { Rectangle().fill(LP.line).frame(height: 1) }
         .contentShape(Rectangle())
         .onTapGesture(perform: play)
         .accessibilityAddTraits(.isButton)
         #if os(macOS)
         .onHover { hover = $0 }
-        .background(hover ? Color.white.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .background(hover ? LP.accent.opacity(0.08) : .clear)
         .draggable(DragTrack.encode(t))
         #endif
         .contextMenu { TrackMenu(t: t, playlistID: playlistID) }
@@ -278,9 +285,9 @@ struct CollectionCard: View {
     var body: some View {
         Button { router.open(c) } label: {
             VStack(alignment: c.isArtist ? .center : .leading, spacing: 6) {
-                CollectionArt(c: c, size: size).shadow(color: .black.opacity(0.4), radius: 8, y: 4)
-                Text(c.title).font(.callout.weight(.medium)).lineLimit(1)
-                if let s = c.subtitle, !c.isArtist { Text(s).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                CollectionArt(c: c, size: size)
+                Text(c.title).font(LP.display(17, .bold)).lineLimit(1)
+                if let s = c.subtitle, !c.isArtist { Text(s).font(LP.serif(14)).foregroundStyle(LP.ink2).lineLimit(1) }
             }
             .frame(width: size).contentShape(Rectangle())
         }
@@ -291,7 +298,7 @@ struct CollectionCard: View {
 
 struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(configuration.isPressed ? 0.96 : 1).animation(.spring(duration: 0.25), value: configuration.isPressed)
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1).animation(LP.ease, value: configuration.isPressed)
     }
 }
 
@@ -302,15 +309,8 @@ struct Shelf<Content: View>: View {
     var seeAll: (() -> Void)? = nil
     @ViewBuilder var content: Content
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.title2.bold())
-                    if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(.secondary) }
-                }
-                Spacer()
-                if let seeAll { Button("See All", action: seeAll).buttonStyle(.borderless).foregroundStyle(.tint) }
-            }.padding(.horizontal, Theme.gutter)
+        VStack(alignment: .leading, spacing: 12) {
+            LySectionHead(title: title, subtitle: subtitle, action: seeAll.map { ("See all", $0) }).padding(.horizontal, Theme.gutter)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 16) { content }.padding(.horizontal, Theme.gutter)
             }.scrollClipDisabled()
@@ -325,10 +325,10 @@ struct PlayButtons: View {
     @Environment(Player.self) var player
     var body: some View {
         HStack(spacing: 12) {
-            Button { player.play(tracks, context: context) } label: { Label("Play", systemImage: "play.fill").lineLimit(1).frame(minWidth: 96, maxWidth: .infinity) }
-            Button { player.playShuffled(tracks, context: context) } label: { Label("Shuffle", systemImage: "shuffle").lineLimit(1).frame(minWidth: 96, maxWidth: .infinity) }
+            Button { player.play(tracks, context: context) } label: { Text("Play").frame(minWidth: 96, maxWidth: .infinity) }.buttonStyle(.lpPrimary)
+            Button { player.playShuffled(tracks, context: context) } label: { Text("Shuffle").frame(minWidth: 96, maxWidth: .infinity) }.buttonStyle(.lp)
         }
-        .buttonStyle(CapsuleButton()).disabled(tracks.isEmpty)
+        .disabled(tracks.isEmpty)
         #if os(macOS)
         .frame(width: 260)
         #endif
@@ -337,9 +337,9 @@ struct PlayButtons: View {
 
 struct CapsuleButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.headline).foregroundStyle(.tint)
+        configuration.label.font(LP.serif(16, .semibold).smallCaps()).foregroundStyle(LP.accent)
             .padding(.vertical, 12).padding(.horizontal, 18)
-            .background(Color.white.opacity(configuration.isPressed ? 0.16 : 0.09), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(Rectangle().strokeBorder(LP.accent.opacity(configuration.isPressed ? 1 : 0.6), lineWidth: 1))
     }
 }
 
@@ -354,7 +354,7 @@ struct DownloadButton: View {
             if done == tracks.count { confirm = true } else { dl.download(tracks) }
         } label: {
             if busy { ProgressView(value: Double(done), total: Double(max(tracks.count, 1))).progressViewStyle(.circular).controlSize(.small) }
-            else { Image(systemName: done == tracks.count && done > 0 ? "arrow.down.circle.fill" : "arrow.down.circle") }
+            else { LPIcon(done == tracks.count && done > 0 ? "check" : "download", size: 24).frame(width: 44, height: 44) }
         }
         .help(done == tracks.count && done > 0 ? "Downloaded" : "Download")
         .disabled(tracks.isEmpty)

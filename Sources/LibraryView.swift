@@ -1,41 +1,50 @@
 import SwiftUI
+import Letterpress
 
 /// iOS Library tab root (on the Mac these are sidebar entries).
 struct LibraryView: View {
     @Environment(Library.self) var lib
     @Environment(Router.self) var router
     @Environment(Downloads.self) var dl
+    @Environment(Player.self) var player
+    private func count(_ s: LibrarySection) -> Int {
+        switch s { case .playlists: lib.allPlaylists.count; case .artists: lib.artists.count; case .albums: lib.albums.count; case .songs: lib.favorites.count; case .downloaded: dl.tracks.count; case .recent: player.history.count }
+    }
     var body: some View {
-        List {
-            Section {
-                ForEach(LibrarySection.allCases) { s in
-                    NavigationLink(value: Route.library(s)) {
-                        Label { Text(s.rawValue).font(.title3) } icon: { Image(systemName: s.icon).foregroundStyle(.tint) }
-                            .padding(.vertical, 4)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 32) {
+                LyMasthead(kicker: "Your music", title: "Library").padding(.horizontal, Theme.gutter)
+                VStack(spacing: 0) {
+                    ForEach(LibrarySection.allCases) { s in
+                        NavigationLink(value: Route.library(s)) {
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                LPIcon(s.lpIcon, size: 22).foregroundStyle(LP.accent).frame(width: 28).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
+                                Text(s.rawValue).font(LP.serif(21)).lineLimit(1).fixedSize()
+                                Rectangle().stroke(LP.ink3, style: .init(lineWidth: 2, dash: [1, 4])).frame(height: 1).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
+                                Text(count(s).formatted()).font(LP.display(17, .bold)).monospacedDigit().foregroundStyle(LP.ink2)
+                                LPIcon("chevron-right", size: 16).foregroundStyle(LP.ink3)
+                            }
+                            .frame(minHeight: 56).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Rectangle().fill(LP.line).frame(height: 1)
                     }
+                }.padding(.horizontal, Theme.gutter)
+                if !lib.recentlyAdded.isEmpty || !lib.allPlaylists.isEmpty {
+                    Shelf(title: "Recently added") { ForEach((lib.recentlyAdded + lib.allPlaylists).uniqueByID.prefix(24)) { CollectionCard(c: $0, size: 160) } }
                 }
-            }
-            .listRowBackground(Color.clear)
-            if !lib.recentlyAdded.isEmpty || !lib.allPlaylists.isEmpty {
-                Section {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16, alignment: .top)], spacing: 20) {
-                        ForEach((lib.recentlyAdded + lib.allPlaylists).uniqueByID.prefix(24)) { CollectionCard(c: $0, size: 160) }
-                    }.padding(.vertical, 8)
-                } header: { Text("Recently Added").font(.title2.bold()).foregroundStyle(.primary).textCase(nil) }
-                .listRowBackground(Color.clear).listRowSeparator(.hidden)
-            }
+            }.padding(.vertical, 12)
         }
-        .listStyle(.plain).scrollContentBackground(.hidden).background(.black)
-        .navigationTitle("Library")
+        .scrollContentBackground(.hidden).background(LP.paper)
         #if os(iOS)
+        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button { router.newPlaylistTracks = [] } label: { Label("New Playlist", systemImage: "music.note.list") }
                     Button { router.smartEdit = SmartEdit() } label: { Label("New Smart Playlist", systemImage: "gearshape.2") }
-                } label: { Image(systemName: "plus") }
-            }
-            ToolbarItem(placement: .topBarTrailing) { ProfileMenu() }
+                } label: { LPIcon("plus", size: 22).frame(width: 44, height: 44) }
+            }.lyFlat()
+            ToolbarItem(placement: .topBarTrailing) { ProfileMenu() }.lyFlat()
         }
         #endif
         .refreshable { await lib.refreshSpotify() }
@@ -90,12 +99,16 @@ struct CollectionGrid: View {
 
     var body: some View {
         ScrollView {
+            LyMasthead(kicker: "Library", title: section.rawValue, trailing: items.count.formatted()).padding(.horizontal, Theme.gutter).padding(.top, 8)
+            #if os(iOS)
+            LyFilterField(prompt: "Find in \(section.rawValue.lowercased())", text: $filter).padding(.horizontal, Theme.gutter).padding(.top, 12)
+            #endif
             if section == .playlists {
-                HStack(spacing: 24) {
-                    Button { router.newPlaylistTracks = [] } label: { Label("New Playlist", systemImage: "plus.square.fill") }
-                    Button { router.smartEdit = SmartEdit() } label: { Label("New Smart Playlist", systemImage: "gearshape.2.fill") }
+                HStack(spacing: 12) {
+                    Button("New playlist") { router.newPlaylistTracks = [] }.buttonStyle(.lp)
+                    Button("New smart playlist") { router.smartEdit = SmartEdit() }.buttonStyle(.lp)
                     Spacer()
-                }.font(.headline).buttonStyle(.plain).foregroundStyle(.tint).padding(.horizontal, Theme.gutter).padding(.top, 8)
+                }.padding(.horizontal, Theme.gutter).padding(.top, 12)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: section == .artists ? 130 : 160), spacing: 18, alignment: .top)], spacing: 22) {
                 ForEach(items) { CollectionCard(c: $0, size: section == .artists ? 130 : 160) }
@@ -108,10 +121,10 @@ struct CollectionGrid: View {
             if lib.refreshing { ProgressView().padding() }
             if let e = lib.spotifyError, items.isEmpty { Text(e).font(.footnote).foregroundStyle(.secondary).padding() }
         }
-        .scrollContentBackground(.hidden).background(.black)
+        .scrollContentBackground(.hidden).background(LP.paper)
         .navigationTitle(section.rawValue)
         #if os(iOS)
-        .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Find in \(section.rawValue)")
+        .navigationBarTitleDisplayMode(.inline)
         #else
         .searchable(text: $filter, placement: .toolbar, prompt: "Find in \(section.rawValue)")
         #endif
@@ -122,8 +135,8 @@ struct CollectionGrid: View {
                         ForEach(Sort.allCases, id: \.self) { Text($0 == .subtitle && section == .playlists ? "Owner" : $0 == .subtitle ? "Artist" : $0.rawValue).tag($0.rawValue) }
                     }.pickerStyle(.inline)
                     Button { Task { await lib.refreshSpotify() } } label: { Label("Refresh from Spotify", systemImage: "arrow.clockwise") }
-                } label: { Image(systemName: "arrow.up.arrow.down") }
-            }
+                } label: { LPIcon("sort", size: 22).frame(width: 44, height: 44) }
+            }.lyFlat()
         }
         .refreshable { await lib.refreshSpotify() }
     }

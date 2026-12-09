@@ -1,4 +1,5 @@
 import SwiftUI
+import Letterpress
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
@@ -22,7 +23,7 @@ struct SettingsView: View {
         @Bindable var cloud = cloud
         @Bindable var player = player
         @Bindable var dl = dl
-        Form {
+        LyForm {
             Section("Spotify") {
                 LabeledContent("Account", value: spotifyIn ? "Logged in" : "Not logged in")
                 if let p = pm.plugins.first(where: { $0.has("login") }) {
@@ -121,8 +122,8 @@ struct SettingsView: View {
                 Link("Source code", destination: URL(string: "https://github.com/Qerope/Spotube-SwiftUI")!)
             }
         }
-        .formStyle(.grouped).scrollContentBackground(.hidden).background(.black)
-        .navigationTitle("Settings")
+        .scrollContentBackground(.hidden).background(LP.paper).font(LP.serif(17)).tint(LP.accent)
+        .navigationTitle("Settings").navigationBarTitleDisplayModeInline()
         .onAppear { url = cloud.url; token = cloud.token; cacheSize = AudioCache.size }
         .task(id: pm.revision) {
             if let p = pm.plugins.first(where: { $0.has("loggedIn") }) { spotifyIn = (try? await p.call("loggedIn")) ?? false }
