@@ -134,8 +134,10 @@ if [[ -z "${NO_ALTSTORE:-}" ]]; then
   step "Publishing to the AltStore source"
   NOTES="$BUILD_DIR/notes.txt"
   git log --no-merges --format='• %s' ${PREV_TAG:+"$PREV_TAG..HEAD"} | grep -v '^• Release v' | head -15 > "$NOTES" || true
-  if scp -q "$IPA" "$NOTES" "$SERVER:/tmp/" \
-     && scp -q Sources/Assets.xcassets/AppIcon.appiconset/ios1024.png "$SERVER:/opt/spotube/data/altstore/icon.png" \
+  ICTOOL="$(xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool"   # renders the .icon as AltStore's icon
+  if "$ICTOOL" Icon/AppIcon.icon --export-image --output-file "$BUILD_DIR/icon.png" --platform iOS --rendition Default --width 1024 --height 1024 --scale 1 >/dev/null \
+     && scp -q "$IPA" "$NOTES" "$SERVER:/tmp/" \
+     && scp -q "$BUILD_DIR/icon.png" "$SERVER:/opt/spotube/data/altstore/icon.png" \
      && ssh "$SERVER" bash -c "'mv /tmp/$(basename "$IPA") /opt/spotube/data/altstore/ && chmod 644 /opt/spotube/data/altstore/* \
           && python3 /opt/spotube/altstore.py $(basename "$IPA") $VERSION $BUILD_NUMBER /tmp/notes.txt'"; then
     echo "AltStore source: https://qerope.me/spotube/altstore/source.json"
