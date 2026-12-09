@@ -177,6 +177,7 @@ struct RootView: View {
             }
         }
         .toolbarVisibility(.hidden, for: .tabBar)
+        .overlay(alignment: .top) { LyStatusScrim() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) { if player.current != nil { MiniPlayerAccessory() }; LyTabBar(tab: $router.tab) }
         }

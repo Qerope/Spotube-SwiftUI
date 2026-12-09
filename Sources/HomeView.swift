@@ -13,7 +13,11 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 34) {
-                LyMasthead(kicker: Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)), title: greeting, trailing: Date.now.formatted(.dateTime.year()))
+                LyMasthead(kicker: Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)), title: greeting, trailing: Date.now.formatted(.dateTime.year())) {
+                    #if os(iOS)
+                    ProfileMenu()
+                    #endif
+                }
                     .padding(.horizontal, Theme.gutter)
                 HandoffCard()
                 if pm.metadata?.has("login") == true, lib.spotifyPlaylists.isEmpty, recent.isEmpty, lib.favorites.isEmpty { onboarding }
@@ -52,8 +56,7 @@ struct HomeView: View {
         }
         .scrollContentBackground(.hidden).background(LP.paper)
         #if os(iOS)
-        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { ProfileMenu() }.sharedBackgroundVisibility(.hidden) }
+        .lyChrome()
         #endif
         .refreshable { await load() }
         .task(id: cloud.status == .online) { await load() }

@@ -13,7 +13,15 @@ struct LibraryView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 32) {
-                LyMasthead(kicker: "Your music", title: "Library").padding(.horizontal, Theme.gutter)
+                LyMasthead(kicker: "Your music", title: "Library") {
+                    #if os(iOS)
+                    Menu {
+                        Button { router.newPlaylistTracks = [] } label: { Label("New Playlist", systemImage: "music.note.list") }
+                        Button { router.smartEdit = SmartEdit() } label: { Label("New Smart Playlist", systemImage: "gearshape.2") }
+                    } label: { LPIcon("plus", size: 22).frame(width: 44, height: 44) }.accessibilityLabel("New")
+                    ProfileMenu()
+                    #endif
+                }.padding(.horizontal, Theme.gutter)
                 VStack(spacing: 0) {
                     ForEach(LibrarySection.allCases) { s in
                         NavigationLink(value: Route.library(s)) {
@@ -36,16 +44,7 @@ struct LibraryView: View {
         }
         .scrollContentBackground(.hidden).background(LP.paper)
         #if os(iOS)
-        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { router.newPlaylistTracks = [] } label: { Label("New Playlist", systemImage: "music.note.list") }
-                    Button { router.smartEdit = SmartEdit() } label: { Label("New Smart Playlist", systemImage: "gearshape.2") }
-                } label: { LPIcon("plus", size: 22).frame(width: 44, height: 44) }
-            }.lyFlat()
-            ToolbarItem(placement: .topBarTrailing) { ProfileMenu() }.lyFlat()
-        }
+        .lyChrome()
         #endif
         .refreshable { await lib.refreshSpotify() }
     }
@@ -99,7 +98,11 @@ struct CollectionGrid: View {
 
     var body: some View {
         ScrollView {
-            LyMasthead(kicker: "Library", title: section.rawValue, trailing: items.count.formatted()).padding(.horizontal, Theme.gutter).padding(.top, 8)
+            LyMasthead(kicker: "Library", title: section.rawValue, trailing: items.count.formatted()) {
+                #if os(iOS)
+                sortMenu
+                #endif
+            }.padding(.horizontal, Theme.gutter)
             #if os(iOS)
             LyFilterField(prompt: "Find in \(section.rawValue.lowercased())", text: $filter).padding(.horizontal, Theme.gutter).padding(.top, 12)
             #endif
@@ -124,21 +127,21 @@ struct CollectionGrid: View {
         .scrollContentBackground(.hidden).background(LP.paper)
         .navigationTitle(section.rawValue)
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .lyChrome()
         #else
         .searchable(text: $filter, placement: .toolbar, prompt: "Find in \(section.rawValue)")
+        .toolbar { ToolbarItem { sortMenu } }
         #endif
-        .toolbar {
-            ToolbarItem {
-                Menu {
-                    Picker("Sort By", selection: $sortRaw) {
-                        ForEach(Sort.allCases, id: \.self) { Text($0 == .subtitle && section == .playlists ? "Owner" : $0 == .subtitle ? "Artist" : $0.rawValue).tag($0.rawValue) }
-                    }.pickerStyle(.inline)
-                    Button { Task { await lib.refreshSpotify() } } label: { Label("Refresh from Spotify", systemImage: "arrow.clockwise") }
-                } label: { LPIcon("sort", size: 22).frame(width: 44, height: 44) }
-            }.lyFlat()
-        }
         .refreshable { await lib.refreshSpotify() }
+    }
+
+    var sortMenu: some View {
+        Menu {
+            Picker("Sort By", selection: $sortRaw) {
+                ForEach(Sort.allCases, id: \.self) { Text($0 == .subtitle && section == .playlists ? "Owner" : $0 == .subtitle ? "Artist" : $0.rawValue).tag($0.rawValue) }
+            }.pickerStyle(.inline)
+            Button { Task { await lib.refreshSpotify() } } label: { Label("Refresh from Spotify", systemImage: "arrow.clockwise") }
+        } label: { LPIcon("sort", size: 22).frame(width: 44, height: 44) }.accessibilityLabel("Sort")
     }
 }
 
@@ -162,7 +165,7 @@ struct AddToPlaylistSheet: View {
                 }
             }
             .navigationTitle("Add \(tracks.count) Song\(tracks.count == 1 ? "" : "s")")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Text("Cancel").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lyFlat() }
         }
         #if os(macOS)
         .frame(minWidth: 380, minHeight: 420)

@@ -26,7 +26,7 @@ struct StatsView: View {
             }.padding(.vertical, 16)
         }
         .scrollContentBackground(.hidden).background(LP.paper)
-        .navigationTitle("").navigationBarTitleDisplayModeInline()
+        .navigationTitle("").lyChrome()
         .task(id: days) { await load() }
         .refreshable { await load() }
     }

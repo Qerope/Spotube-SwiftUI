@@ -28,7 +28,7 @@ struct SearchView: View {
         }
         .scrollContentBackground(.hidden).background(LP.paper)
         .scrollDismissesKeyboard(.immediately)
-        .navigationTitle("Search").navigationBarTitleDisplayModeInline()
+        .navigationTitle("Search").lyChrome()
         #if os(macOS)
         .searchable(text: $q, placement: .toolbar, prompt: "Artists, Songs, Albums, Playlists")
         .searchFocused($focused)

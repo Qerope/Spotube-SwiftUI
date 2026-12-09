@@ -530,7 +530,7 @@ struct VersionPicker: View {
                 else if let err { ContentUnavailableView("Couldn't search YouTube", systemImage: "exclamationmark.triangle", description: Text(err)) }
             }
             .navigationTitle("Choose Version")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Text("Done").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lyFlat() }
             .task {
                 defer { loading = false }
                 guard let p = PluginManager.shared.audio, p.has("candidates"), let arg = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(t)) else {

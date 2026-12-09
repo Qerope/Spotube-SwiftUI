@@ -18,21 +18,23 @@ struct VideosView: View {
 
     var body: some View {
         content
-            .navigationTitle("").navigationBarTitleDisplayModeInline().background(LP.paper)
+            .navigationTitle("").lyChrome().background(LP.paper)
             #if os(macOS)
             .searchable(text: $query, prompt: "Search YouTube")
             .onSubmit(of: .search) { Task { await search() } }
             #endif
             .onChange(of: query) { if query.isEmpty { results = []; channels = []; more = nil; searchError = nil } }
-            .navigationDestination(for: YTChannel.self) { ChannelView(channel: $0) }
+            .navigationDestination(for: YTChannel.self) { ChannelView(channel: $0).lyPush() }
+            #if os(macOS)
             .toolbar {
-                ToolbarItem { Button { showSubs = true } label: { LPIcon("users", size: 22).frame(width: 44, height: 44) }.help("Subscriptions").accessibilityLabel("Subscriptions") }.lyFlat()
+                ToolbarItem { Button { showSubs = true } label: { LPIcon("users", size: 22).frame(width: 44, height: 44) }.help("Subscriptions") }
                 ToolbarItem {
                     Button { showSignIn = true } label: {
                         if auth.signedIn, let p = auth.photo { Art(url: p, size: 26, radius: 13) } else { LPIcon("user", size: 22).frame(width: 44, height: 44) }
-                    }.help("Google account").accessibilityLabel("Google account")
-                }.lyFlat()
+                    }.help("Google account")
+                }
             }
+            #endif
             .sheet(isPresented: $showSubs) { SubscriptionsSheet() }
             .sheet(isPresented: $showSignIn) { GoogleSignInSheet() }
             .onChange(of: auth.signedIn) { hub.clearAccount(); pane = 0 }
@@ -45,7 +47,14 @@ struct VideosView: View {
 
     @ViewBuilder var content: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LyMasthead(kicker: "Watch", title: "Videos").padding(.horizontal, Theme.gutter)
+            LyMasthead(kicker: "Watch", title: "Videos") {
+                #if os(iOS)
+                Button { showSubs = true } label: { LPIcon("users", size: 22).frame(width: 44, height: 44) }.accessibilityLabel("Subscriptions")
+                Button { showSignIn = true } label: {
+                    if auth.signedIn, let p = auth.photo { Art(url: p, size: 26, radius: 13).frame(width: 44, height: 44) } else { LPIcon("user", size: 22).frame(width: 44, height: 44) }
+                }.accessibilityLabel("Google account")
+                #endif
+            }.padding(.horizontal, Theme.gutter)
             #if os(iOS)
             LyFilterField(prompt: "Search YouTube", text: $query).onSubmit { Task { await search() } }.padding(.horizontal, Theme.gutter)
             #endif
@@ -208,20 +217,21 @@ struct ChannelView: View {
     var body: some View {
         let c = info ?? channel
         ScrollView {
-            VStack(spacing: 10) {
-                Art(url: c.avatar, size: 96, radius: 48)
-                Text(c.name).font(.title2.bold())
-                Button(hub.isSubscribed(c.id) ? "Subscribed" : "Subscribe") { hub.toggleSubscription(c) }
-                    .buttonStyle(CapsuleButton())
+            VStack(alignment: .leading, spacing: 14) {
+                LyMasthead(kicker: "Channel", title: c.name)
+                HStack(spacing: 14) {
+                    Art(url: c.avatar, size: 64, radius: 32)
+                    Button(hub.isSubscribed(c.id) ? "Subscribed" : "Subscribe") { hub.toggleSubscription(c) }
+                        .buttonStyle(hub.isSubscribed(c.id) ? .lp : .lpPrimary)
+                    Spacer()
+                }
             }
-            .padding(.top)
+            .padding(.horizontal, Theme.gutter)
             VideoList(videos: videos, more: more, loading: loading && videos.isEmpty, error: error) { await load(next: true) }
                 .scrollDisabled(true)
         }
         .navigationTitle(c.name)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
+        .scrollContentBackground(.hidden).background(LP.paper)
         .task { if videos.isEmpty { await load() } }
     }
 
@@ -257,7 +267,7 @@ private struct SubscriptionsSheet: View {
                 }
             }
             .navigationTitle("Subscriptions")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Text("Done").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lyFlat() }
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 480)
@@ -278,7 +288,7 @@ private struct GoogleSignInSheet: View {
                     Art(url: auth.photo, size: 72, radius: 36)
                     Text(auth.name ?? "Signed in").font(.title3.bold())
                     Text("Videos shows your YouTube home, subscriptions and history.").foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    Button("Sign Out", role: .destructive) { auth.signOut() }.buttonStyle(CapsuleButton())
+                    Button("Sign Out", role: .destructive) { auth.signOut() }.buttonStyle(.lp)
                 case .waiting(let code, let url):
                     Text("Go to").foregroundStyle(.secondary)
                     Button(url.replacingOccurrences(of: "https://", with: "")) { if let u = URL(string: url) { openURL(u) } }.font(.title3.weight(.semibold))
@@ -292,7 +302,7 @@ private struct GoogleSignInSheet: View {
                     Text("Sign in to YouTube").font(.title3.bold())
                     Text("Your home feed, subscriptions and watch history. You approve the sign-in on Google's own page with a short code, so your password never goes through Lyd.")
                         .foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    Button("Get a Code") { auth.signIn() }.buttonStyle(CapsuleButton())
+                    Button("Get a Code") { auth.signIn() }.buttonStyle(.lp)
                 }
                 if let e = auth.error { Text(e).font(.callout).foregroundStyle(.red).multilineTextAlignment(.center) }
             }
@@ -302,7 +312,7 @@ private struct GoogleSignInSheet: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Text("Done").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lyFlat() }
             .onChange(of: auth.signedIn) { if auth.signedIn { dismiss() } }
         }
         #if os(macOS)
@@ -383,7 +393,7 @@ struct VideoPlayerScreen: View {
                     Spacer()
                     if !c.id.isEmpty {
                         Button(hub.isSubscribed(c.id) ? "Subscribed" : "Subscribe") { hub.toggleSubscription(hub.subs[c.id] ?? c) }
-                            .buttonStyle(CapsuleButton())
+                            .buttonStyle(.lp)
                     }
                     ShareLink(item: URL(string: "https://youtu.be/\(v.id)")!) { Image(systemName: "square.and.arrow.up") }
                 }

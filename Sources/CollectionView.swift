@@ -87,6 +87,9 @@ struct CollectionView: View {
 
     var body: some View {
         List {
+            #if os(iOS)
+            LyTopBar { sortMenu }.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
+            #endif
             header.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
             if tracks.isEmpty {
                 Group {
@@ -111,14 +114,14 @@ struct CollectionView: View {
         .background(LP.paper)
         .navigationTitle(title)
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .lyChrome()
         #else
         .searchable(text: $filter, placement: .toolbar, prompt: "Find in \(noun)")
-        #endif
         .toolbar {
-            ToolbarItem { sortMenu }.lyFlat()
-            ToolbarItem { Menu { moreMenu } label: { LPIcon("more", size: 22).frame(width: 44, height: 44) } }.lyFlat()
+            ToolbarItem { sortMenu }
+            ToolbarItem { Menu { moreMenu } label: { LPIcon("more", size: 22).frame(width: 44, height: 44) } }
         }
+        #endif
         .task(id: "\(c.id)|\(pm.revision)") { await load() }
         .task(id: art) {
             if let h = details?.color ?? c.color, let col = Color(hex: h) { tint = col }

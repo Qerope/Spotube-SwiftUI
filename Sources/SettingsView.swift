@@ -24,6 +24,9 @@ struct SettingsView: View {
         @Bindable var player = player
         @Bindable var dl = dl
         LyForm {
+            #if os(iOS)
+            LyMasthead(kicker: "Preferences", title: "Settings").listRowInsets(EdgeInsets(top: 0, leading: Theme.gutter, bottom: 8, trailing: Theme.gutter)).listRowSeparator(.hidden)
+            #endif
             Section("Spotify") {
                 LabeledContent("Account", value: spotifyIn ? "Logged in" : "Not logged in")
                 if let p = pm.plugins.first(where: { $0.has("login") }) {
@@ -123,7 +126,7 @@ struct SettingsView: View {
             }
         }
         .scrollContentBackground(.hidden).background(LP.paper).font(LP.serif(17)).tint(LP.accent)
-        .navigationTitle("Settings").navigationBarTitleDisplayModeInline()
+        .navigationTitle("Settings").lyChrome()
         .onAppear { url = cloud.url; token = cloud.token; cacheSize = AudioCache.size }
         .task(id: pm.revision) {
             if let p = pm.plugins.first(where: { $0.has("loggedIn") }) { spotifyIn = (try? await p.call("loggedIn")) ?? false }

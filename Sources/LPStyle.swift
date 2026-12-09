@@ -50,18 +50,63 @@ struct LySectionHead: View {
     }
 }
 
-/// Screen title block used at the top of every root screen (replaces the system large title).
-struct LyMasthead: View {
+private struct LyPushedKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues { var lyPushed: Bool { get { self[LyPushedKey.self] } set { self[LyPushedKey.self] = newValue } } }
+
+/// Back chevron shown inline on pushed pages (the system bar is hidden; the edge swipe still works).
+struct LyBackButton: View {
+    @Environment(\.dismiss) var dismiss
+    var body: some View {
+        Button { dismiss() } label: { LPIcon("chevron-left", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }
+            .buttonStyle(.plain).accessibilityLabel("Back")
+    }
+}
+
+/// Screen title block at the top of a page. On iPhone it also carries the page's own actions and the back
+/// chevron on its kicker row, so there is no separate navigation bar.
+struct LyMasthead<A: View>: View {
     let kicker: String; let title: String; var trailing: String? = nil
+    @ViewBuilder var actions: A
+    @Environment(\.lyPushed) private var pushed
     var body: some View {
         VStack(spacing: 2) {
             LPDoubleRule()
-            VStack(spacing: 6) {
-                HStack { Text(kicker).font(LP.serif(14, .semibold).smallCaps()).tracking(1.4).foregroundStyle(LP.ink2); Spacer(); if let trailing { Text(trailing).font(LP.serif(14, .semibold).smallCaps()).tracking(1.4).foregroundStyle(LP.ink2).monospacedDigit() } }
+            VStack(spacing: 2) {
+                HStack(spacing: 0) {
+                    if pushed { LyBackButton().padding(.leading, -12) }
+                    Text(kicker).font(LP.serif(14, .semibold).smallCaps()).tracking(1.4).foregroundStyle(LP.ink2).lineLimit(1)
+                    Spacer(minLength: 8)
+                    if let trailing { Text(trailing).font(LP.serif(14, .semibold).smallCaps()).tracking(1.4).foregroundStyle(LP.ink2).monospacedDigit().lineLimit(1).padding(.trailing, A.self == EmptyView.self ? 0 : 4) }
+                    actions.padding(.trailing, -12)
+                }.frame(minHeight: pushed || A.self != EmptyView.self ? 44 : 24)
                 Text(title).font(LP.display(38, .bold)).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
-            }.padding(.vertical, 12)
+            }.padding(.top, 2).padding(.bottom, 10)
             LPDoubleRule()
         }
+    }
+}
+extension LyMasthead where A == EmptyView {
+    init(kicker: String, title: String, trailing: String? = nil) { self.init(kicker: kicker, title: title, trailing: trailing) { EmptyView() } }
+}
+
+/// Slim action row for pages without a masthead (hero artwork pages): back on the left, actions on the right.
+struct LyTopBar<A: View>: View {
+    @ViewBuilder var actions: A
+    @Environment(\.lyPushed) private var pushed
+    var body: some View {
+        HStack(spacing: 0) { if pushed { LyBackButton() }; Spacer(); actions }.padding(.horizontal, 4).frame(height: 44)
+    }
+}
+
+/// Paper behind the status bar so scrolled content never runs under the clock.
+struct LyStatusScrim: View {
+    var body: some View {
+        #if os(iOS)
+        let top = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.top ?? 0
+        LP.paper.frame(height: top).frame(maxHeight: .infinity, alignment: .top).ignoresSafeArea().allowsHitTesting(false)
+        #else
+        EmptyView()
+        #endif
     }
 }
 
@@ -189,11 +234,7 @@ extension LibrarySection {
 struct LyBack: ViewModifier {
     @Environment(\.dismiss) var dismiss
     func body(content: Content) -> some View {
-        content.navigationBarBackButtonHidden(true).toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { dismiss() } label: { LPIcon("chevron-left", size: 22).frame(width: 44, height: 44) }.accessibilityLabel("Back")
-            }.lyFlat()
-        }
+        content.environment(\.lyPushed, true).toolbar(.hidden, for: .navigationBar)
     }
 }
 extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
@@ -210,6 +251,28 @@ struct LyForm<C: View>: View {
         List { content.listRowBackground(LP.paper) }.listStyle(.plain).listRowSeparatorTint(LP.line).scrollContentBackground(.hidden)
         #else
         Form { content }.formStyle(.grouped)
+        #endif
+    }
+}
+
+extension View {
+    /// Hides the system navigation bar on iPhone: the page draws its own masthead.
+    @ViewBuilder func lyChrome() -> some View {
+        #if os(iOS)
+        toolbar(.hidden, for: .navigationBar)
+        #else
+        self
+        #endif
+    }
+}
+
+extension View {
+    /// A page pushed onto a stack: inline back button, no system bar (iPhone).
+    @ViewBuilder func lyPush() -> some View {
+        #if os(iOS)
+        modifier(LyBack())
+        #else
+        self
         #endif
     }
 }
