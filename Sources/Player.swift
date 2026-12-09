@@ -79,6 +79,10 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
             guard let self else { return }
             switch cmd {
             case "pause": self.pause()
+            case "play": self.resume()       // from Pyd › Devices, or another Lyd
+            case "toggle": self.toggle()
+            case "next": self.next()
+            case "prev": self.prev()
             #if os(macOS)
             case "fetch":
                 guard let v = args["videoId"] else { return }
