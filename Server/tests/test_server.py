@@ -52,4 +52,12 @@ assert r.status_code == 200 and "<title>Lyd Server</title>" in r.text and "refre
 assert "letterpress" in r.text.lower() or "--accent" in r.text, "kit stylesheet inlined"
 with TestClient(main.app) as started:   # runs startup, which reads the yt-dlp version
     assert started.get("/health").json()["ytdlp"]
+# warm-up: most-played songs that aren't cached, skipping ones that failed today
+for i, (tid, vid, n) in enumerate([("t1", "aaaaaaaaaaa", 3), ("t2", "bbbbbbbbbbb", 5), ("t3", "ccccccccccc", 1)]):
+    main.db.q("INSERT INTO entities(kind,key,value,updated_at) VALUES('plugin',?,?,0)", (f"youtube/m2:{tid}", json.dumps(vid)))
+    for j in range(n):
+        main.db.q("INSERT INTO plays(uid,track_id,device_id,started_at) VALUES(?,?,?,?)", (f"w{i}{j}", tid, "d", main.now()))
+(main.CACHE / "aaaaaaaaaaa.m4a").write_bytes(b"x")
+main.db.q("INSERT INTO audio_log(video_id,device_id,at,cache_hit,ms,error) VALUES('ccccccccccc','d',?,0,0,'refused')", (main.now(),))
+assert main.top_uncached(10) == ["bbbbbbbbbbb"], main.top_uncached(10)
 print("PASS")

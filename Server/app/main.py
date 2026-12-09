@@ -223,7 +223,9 @@ async def lifespan(_):
             c.execute("INSERT OR IGNORE INTO cache_files VALUES(?,?,?,?,0)", (vid, p.stat().st_size, now(), now()))
     for p in [*CACHE.glob("*.dl*"), *CACHE.glob("*.up*")]:
         p.unlink(missing_ok=True)
+    warm = asyncio.create_task(warm_loop())
     yield
+    warm.cancel()
 
 
 app = FastAPI(title="Lyd server", version=VERSION, lifespan=lifespan)
@@ -559,6 +561,44 @@ async def _download(vid: str) -> Path:
 def index(vid: str, dst: Path):
     db.q("INSERT OR REPLACE INTO cache_files VALUES(?,?,?,?,0)", (vid, dst.stat().st_size, now(), now()))
     evict(keep=vid)
+
+
+PREFETCH_TOP = int(os.environ.get("PREFETCH_TOP", "200"))
+
+
+def top_uncached(n: int) -> list[str]:
+    """Video ids of the most-played songs (of the top PREFETCH_TOP) that aren't cached and didn't fail in the last day."""
+    rows = db.q("""SELECT e.value v, count(*) n FROM plays p JOIN entities e ON e.kind='plugin' AND e.deleted=0
+        AND e.key='youtube/m2:'||p.track_id GROUP BY p.track_id ORDER BY n DESC LIMIT ?""", (PREFETCH_TOP,))
+    failed = {r["video_id"] for r in db.q("SELECT video_id FROM audio_log WHERE error IS NOT NULL AND at>?", (now() - 86_400_000,))}
+    out = []
+    for r in rows:
+        try:
+            vid = json.loads(r["v"])
+        except ValueError:
+            continue
+        if isinstance(vid, str) and VID.match(vid) and vid not in failed and vid not in inflight and not (CACHE / f"{vid}.m4a").exists():
+            out.append(vid)
+    return out[:n]
+
+
+async def warm_loop():
+    """Keeps the most-played songs cached, so they still play when no home exit or Mac helper is up. It only fetches
+    while a home exit answers (YouTube refuses the server's own address), at most 10 songs an hour."""
+    await asyncio.sleep(300)
+    while True:
+        try:
+            if PREFETCH_TOP and PROXIES and await asyncio.to_thread(pick_proxy):
+                for vid in top_uncached(10):
+                    try:
+                        await ensure(vid)
+                        log.info("warmed %s", vid)
+                    except Exception as e:  # noqa: recorded, so top_uncached skips it for a day
+                        db.q("INSERT INTO audio_log(video_id,device_id,at,cache_hit,ms,error) VALUES(?,?,?,?,?,?)",
+                             (vid, "server", now(), 0, 0, str(getattr(e, "detail", e))[:300]))
+        except Exception as e:  # noqa
+            log.warning("warm loop: %s", e)
+        await asyncio.sleep(3600)
 
 
 def helpers_online() -> list[str]:

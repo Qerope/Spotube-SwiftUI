@@ -13,7 +13,7 @@ services:
     env_file: .env            # SPOTUBE_TOKEN=..., created by deploy.sh, never committed
     environment:
       DATA_DIR: /data
-      CACHE_LIMIT_GB: "0"        # 0 = no cap: fill the disk, keeping MIN_FREE_GB free
+      CACHE_LIMIT_GB: "8"        # the disk is shared with Pyd; least-recently-played songs go first
       MIN_FREE_GB: "2"
       ACCEL_PREFIX: /spotube-cache/
       # Home exits (remote-browser's tools/mac-exit on the Macs, over ZeroTier): YouTube sees your home IP, not the server's.
