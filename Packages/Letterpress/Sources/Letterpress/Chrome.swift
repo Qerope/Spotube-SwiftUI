@@ -135,10 +135,16 @@ extension View {
 }
 
 extension ToolbarContent {
+    // An `if #available` here can't link in Release builds that target 26 (the SDK lacks the symbol for
+    // ToolbarContentBuilder.buildLimitedAvailability), so there is no runtime check: iOS calls the API directly.
+    #if os(iOS)
     /// Drops the glass capsule iOS 26 puts behind toolbar items.
-    @ToolbarContentBuilder public func lpFlat() -> some ToolbarContent {
-        if #available(iOS 26.0, macOS 26.0, *) { sharedBackgroundVisibility(.hidden) } else { self }
-    }
+    @available(iOS 26.0, *)
+    public func lpFlat() -> some ToolbarContent { sharedBackgroundVisibility(.hidden) }
+    #else
+    /// macOS toolbars keep the system look.
+    public func lpFlat() -> Self { self }
+    #endif
 }
 
 #if os(iOS)
