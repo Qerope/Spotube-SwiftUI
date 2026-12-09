@@ -18,13 +18,13 @@ struct VideosView: View {
 
     var body: some View {
         content
-            .navigationTitle("").lyChrome().background(LP.paper)
+            .navigationTitle("").lpChrome().background(LP.paper)
             #if os(macOS)
             .searchable(text: $query, prompt: "Search YouTube")
             .onSubmit(of: .search) { Task { await search() } }
             #endif
             .onChange(of: query) { if query.isEmpty { results = []; channels = []; more = nil; searchError = nil } }
-            .navigationDestination(for: YTChannel.self) { ChannelView(channel: $0).lyPush() }
+            .navigationDestination(for: YTChannel.self) { ChannelView(channel: $0).lpPush() }
             #if os(macOS)
             .toolbar {
                 ToolbarItem { Button { showSubs = true } label: { LPIcon("users", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }.help("Subscriptions") }
@@ -47,7 +47,7 @@ struct VideosView: View {
 
     @ViewBuilder var content: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LyMasthead(kicker: "Watch", title: "Videos") {
+            LPPageHead(kicker: "Watch", title: "Videos") {
                 #if os(iOS)
                 Button { showSubs = true } label: { LPIcon("users", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("Subscriptions")
                 Button { showSignIn = true } label: {
@@ -56,7 +56,7 @@ struct VideosView: View {
                 #endif
             }.padding(.horizontal, Theme.gutter)
             #if os(iOS)
-            LyFilterField(prompt: "Search YouTube", text: $query).onSubmit { Task { await search() } }.padding(.horizontal, Theme.gutter)
+            LPFilterField(prompt: "Search YouTube", text: $query).onSubmit { Task { await search() } }.padding(.horizontal, Theme.gutter)
             #endif
             feedContent
         }
@@ -67,7 +67,7 @@ struct VideosView: View {
             VideoList(videos: results, channels: channels, more: more, error: searchError) { await search(next: true) }
         } else {
             VStack(spacing: 0) {
-                LyChips(options: (auth.signedIn ? [(0, "Home")] : []) + [(1, "Subscriptions"), (2, "History")], selection: $pane).padding(.bottom, 6)
+                LPChoiceChips(options: (auth.signedIn ? [(0, "Home")] : []) + [(1, "Subscriptions"), (2, "History")], selection: $pane).padding(.bottom, 6)
                 if auth.signedIn {
                     let id = ["FEwhat_to_watch", "FEsubscriptions", "FEhistory"][min(max(pane, 0), 2)]
                     VideoList(videos: hub.account[id] ?? [], more: hub.hasMore(id) ? "more" : nil,
@@ -181,7 +181,7 @@ struct Thumbnail: View {
     let url: String
     @State private var img: PlatformImage?
     var body: some View {
-        PrintArt(key: url)
+        LPPrintArt(key: url)
             .overlay { if let img { Image(platformImage: img).resizable().scaledToFill().transition(.opacity) } }
             .clipped()
             .task(id: url) {
@@ -218,7 +218,7 @@ struct ChannelView: View {
         let c = info ?? channel
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                LyMasthead(kicker: "Channel", title: c.name)
+                LPPageHead(kicker: "Channel", title: c.name)
                 HStack(spacing: 14) {
                     Art(url: c.avatar, size: 64, radius: 32)
                     Button(hub.isSubscribed(c.id) ? "Subscribed" : "Subscribe") { hub.toggleSubscription(c) }
@@ -267,7 +267,7 @@ private struct SubscriptionsSheet: View {
                 }
             }
             .navigationTitle("Subscriptions")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Text("Done").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lyFlat() }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Text("Done").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lpFlat() }
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 480)
@@ -312,7 +312,7 @@ private struct GoogleSignInSheet: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Text("Done").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lyFlat() }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Text("Done").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lpFlat() }
             .onChange(of: auth.signedIn) { if auth.signedIn { dismiss() } }
         }
         #if os(macOS)

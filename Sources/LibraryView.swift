@@ -13,7 +13,7 @@ struct LibraryView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 32) {
-                LyMasthead(kicker: "Your music", title: "Library") {
+                LPPageHead(kicker: "Your music", title: "Library") {
                     #if os(iOS)
                     Menu {
                         Button { router.newPlaylistTracks = [] } label: { Label("New Playlist", systemImage: "music.note.list") }
@@ -44,7 +44,7 @@ struct LibraryView: View {
         }
         .scrollContentBackground(.hidden).background(LP.paper)
         #if os(iOS)
-        .lyChrome()
+        .lpChrome()
         #endif
         .refreshable { await lib.refreshSpotify() }
     }
@@ -98,13 +98,13 @@ struct CollectionGrid: View {
 
     var body: some View {
         ScrollView {
-            LyMasthead(kicker: "Library", title: section.rawValue, trailing: items.count.formatted()) {
+            LPPageHead(kicker: "Library", title: section.rawValue, trailing: items.count.formatted()) {
                 #if os(iOS)
                 sortMenu
                 #endif
             }.padding(.horizontal, Theme.gutter)
             #if os(iOS)
-            LyFilterField(prompt: "Find in \(section.rawValue.lowercased())", text: $filter).padding(.horizontal, Theme.gutter).padding(.top, 12)
+            LPFilterField(prompt: "Find in \(section.rawValue.lowercased())", text: $filter).padding(.horizontal, Theme.gutter).padding(.top, 12)
             #endif
             if section == .playlists {
                 HStack(spacing: 12) {
@@ -127,7 +127,7 @@ struct CollectionGrid: View {
         .scrollContentBackground(.hidden).background(LP.paper)
         .navigationTitle(section.rawValue)
         #if os(iOS)
-        .lyChrome()
+        .lpChrome()
         #else
         .searchable(text: $filter, placement: .toolbar, prompt: "Find in \(section.rawValue)")
         .toolbar { ToolbarItem { sortMenu } }
@@ -165,7 +165,7 @@ struct AddToPlaylistSheet: View {
                 }
             }
             .navigationTitle("Add \(tracks.count) Song\(tracks.count == 1 ? "" : "s")")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Text("Cancel").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lyFlat() }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Text("Cancel").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lpFlat() }
         }
         #if os(macOS)
         .frame(minWidth: 380, minHeight: 420)

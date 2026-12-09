@@ -14,7 +14,7 @@ struct Art: View {
     @State private var img: PlatformImage?
 
     var body: some View {
-        PrintArt(key: key ?? url ?? "")
+        LPPrintArt(key: key ?? url ?? "")
             .overlay { if let img { Image(platformImage: img).resizable().scaledToFill().transition(.opacity) } }
             .frame(width: size, height: size)
             .aspectRatio(square ? 1 : nil, contentMode: .fit)
@@ -70,7 +70,7 @@ struct CollectionArt: View {
         case .mix: "star"
         default: "list"
         }
-        return PrintArt(key: c.id)
+        return LPPrintArt(key: c.id)
             .overlay { LPIcon(icon, size: max(16, (size ?? 120) * 0.2)).foregroundStyle(LP.ink).padding(max(6, (size ?? 120) * 0.1)).background(LP.surface).overlay(Rectangle().stroke(LP.ink, lineWidth: 1)) }
             .frame(width: size, height: size).aspectRatio(1, contentMode: .fit)
             .overlay(Rectangle().stroke(LP.ink.opacity(0.28), lineWidth: 1))

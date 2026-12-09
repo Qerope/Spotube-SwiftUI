@@ -74,7 +74,7 @@ struct RouteView: View {
 extension View {
     func withDestinations() -> some View {
         #if os(iOS)
-        navigationDestination(for: Route.self) { RouteView(route: $0).modifier(LyBack()) }
+        navigationDestination(for: Route.self) { RouteView(route: $0).lpPush() }
         #else
         navigationDestination(for: Route.self) { RouteView(route: $0) }
         #endif
@@ -94,7 +94,7 @@ struct RootView: View {
         content
             .overlay(alignment: .top) {
                 if let t = router.toast {
-                    LyToast(text: t).padding(.top, 12).transition(.move(edge: .top).combined(with: .opacity))
+                    LPToast(t).padding(.top, 12).transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
             .animation(.spring(duration: 0.35), value: router.toast)
@@ -177,9 +177,9 @@ struct RootView: View {
             }
         }
         .toolbarVisibility(.hidden, for: .tabBar)
-        .overlay(alignment: .top) { LyStatusScrim() }
+        .overlay(alignment: .top) { LPStatusScrim() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) { if player.current != nil { MiniPlayerAccessory() }; LyTabBar(tab: $router.tab) }
+            VStack(spacing: 0) { if player.current != nil { MiniPlayerAccessory() }; LPTabBar(selection: $router.tab, items: [(AppTab.home, "Home", "home"), (.library, "Library", "layers"), (.videos, "Videos", "play"), (.search, "Search", "search")]) }
         }
         .fullScreenCover(isPresented: $router.showFull) { FullPlayer() }
         #endif

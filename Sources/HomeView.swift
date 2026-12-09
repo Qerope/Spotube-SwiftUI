@@ -13,7 +13,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 34) {
-                LyMasthead(kicker: Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)), title: greeting, trailing: Date.now.formatted(.dateTime.year())) {
+                LPPageHead(kicker: Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)), title: greeting, trailing: Date.now.formatted(.dateTime.year())) {
                     #if os(iOS)
                     ProfileMenu()
                     #endif
@@ -56,7 +56,7 @@ struct HomeView: View {
         }
         .scrollContentBackground(.hidden).background(LP.paper)
         #if os(iOS)
-        .lyChrome()
+        .lpChrome()
         #endif
         .refreshable { await load() }
         .task(id: cloud.status == .online) { await load() }

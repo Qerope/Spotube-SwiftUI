@@ -14,8 +14,8 @@ struct StatsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
-                LyMasthead(kicker: "Replay", title: stats.map { "\(Int($0.minutes).formatted()) minutes" } ?? "Replay", trailing: days == 0 ? "All time" : days == 365 ? "Past year" : days == 7 ? "Past week" : "Past month").padding(.horizontal, Theme.gutter)
-                LyChips(options: [(7, "Week"), (30, "Month"), (365, "Year"), (0, "All time")], selection: $days)
+                LPPageHead(kicker: "Replay", title: stats.map { "\(Int($0.minutes).formatted()) minutes" } ?? "Replay", trailing: days == 0 ? "All time" : days == 365 ? "Past year" : days == 7 ? "Past week" : "Past month").padding(.horizontal, Theme.gutter)
+                LPChoiceChips(options: [(7, "Week"), (30, "Month"), (365, "Year"), (0, "All time")], selection: $days)
                 if let s = stats {
                     if s.plays == 0 { EmptyState(title: "No listening yet", icon: "chart.bar", message: "Play some music and your stats will show up here.") }
                     else { content(s) }
@@ -26,7 +26,7 @@ struct StatsView: View {
             }.padding(.bottom, 16)
         }
         .scrollContentBackground(.hidden).background(LP.paper)
-        .navigationTitle("").lyChrome()
+        .navigationTitle("").lpChrome()
         .task(id: days) { await load() }
         .refreshable { await load() }
     }

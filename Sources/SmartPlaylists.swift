@@ -234,8 +234,8 @@ struct SmartPlaylistEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Text("Cancel").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lyFlat()
-                ToolbarItem(placement: .confirmationAction) { Button { save() } label: { Text(edit.playlist == nil ? "Create" : "Save").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }.lyFlat()
+                ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Text("Cancel").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lpFlat()
+                ToolbarItem(placement: .confirmationAction) { Button { save() } label: { Text(edit.playlist == nil ? "Create" : "Save").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }.lpFlat()
             }
         }
         #if os(macOS)

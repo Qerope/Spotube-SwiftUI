@@ -17,7 +17,7 @@ import AVFoundation
             UserDefaults.standard.set("Red", forKey: "accent"); UserDefaults.standard.set(true, forKey: "accentV4")
         }
         #if os(iOS)
-        LyNavBar.install()
+        LPNavBar.install()
         #endif
         Cloud.shared.start()
         _ = Library.shared

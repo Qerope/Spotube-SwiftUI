@@ -19,16 +19,16 @@ struct SearchView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
-                LyMasthead(kicker: "Find", title: "Search").padding(.horizontal, Theme.gutter)
+                LPPageHead(kicker: "Find", title: "Search").padding(.horizontal, Theme.gutter)
                 #if os(iOS)
-                LyFilterField(prompt: "Artists, songs, albums, playlists", text: $q).focused($focused).onSubmit { remember(q) }.padding(.horizontal, Theme.gutter)
+                LPFilterField(prompt: "Artists, songs, albums, playlists", text: $q).focused($focused).onSubmit { remember(q) }.padding(.horizontal, Theme.gutter)
                 #endif
                 if q.trimmingCharacters(in: .whitespaces).isEmpty { idle } else { results }
             }.padding(.bottom, 12)
         }
         .scrollContentBackground(.hidden).background(LP.paper)
         .scrollDismissesKeyboard(.immediately)
-        .navigationTitle("Search").lyChrome()
+        .navigationTitle("Search").lpChrome()
         #if os(macOS)
         .searchable(text: $q, placement: .toolbar, prompt: "Artists, Songs, Albums, Playlists")
         .searchFocused($focused)
@@ -83,7 +83,7 @@ struct SearchView: View {
     // MARK: Results
 
     @ViewBuilder private var results: some View {
-        LyChips(options: Scope.allCases.map { ($0, $0.rawValue) }, selection: $scope)
+        LPChoiceChips(options: Scope.allCases.map { ($0, $0.rawValue) }, selection: $scope)
         if loading && result == nil { ProgressView().frame(maxWidth: .infinity).padding(40) }
         if let err, result == nil { EmptyState(title: "Search failed", icon: "exclamationmark.triangle", message: err) }
         if let r = result {

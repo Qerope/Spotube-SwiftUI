@@ -88,7 +88,7 @@ struct CollectionView: View {
     var body: some View {
         List {
             #if os(iOS)
-            LyTopBar { sortMenu }.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
+            LPTopBar { sortMenu }.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
             #endif
             header.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
             if tracks.isEmpty {
@@ -114,7 +114,7 @@ struct CollectionView: View {
         .background(LP.paper)
         .navigationTitle(title)
         #if os(iOS)
-        .lyChrome()
+        .lpChrome()
         #else
         .searchable(text: $filter, placement: .toolbar, prompt: "Find in \(noun)")
         .toolbar {
@@ -170,7 +170,7 @@ struct CollectionView: View {
             PlayButtons(tracks: shown, context: context).padding(.top, 6)
             actions.padding(.top, 2)
             #if os(iOS)
-            LyFilterField(prompt: "Find in \(noun.lowercased())", text: $filter).padding(.top, 6)
+            LPFilterField(prompt: "Find in \(noun.lowercased())", text: $filter).padding(.top, 6)
             #endif
             LPDoubleRule().padding(.top, 8)
         }

@@ -20,7 +20,7 @@ struct ArtistView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 28) {
                 #if os(iOS)
-                LyTopBar { EmptyView() }.padding(.bottom, -28)
+                LPTopBar { EmptyView() }.padding(.bottom, -28)
                 #endif
                 hero
                 if let page {
@@ -50,7 +50,7 @@ struct ArtistView: View {
             .padding(.bottom, 30)
         }
         .scrollContentBackground(.hidden).background(LP.paper)
-        .lyChrome()
+        .lpChrome()
         .navigationTitle(name)
         .task(id: "\(c.id)|\(pm.revision)") { await load() }
         .refreshable { await load() }
