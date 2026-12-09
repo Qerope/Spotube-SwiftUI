@@ -126,4 +126,13 @@ auth_h, body = got[0]
 assert auth_h == "Token tok" and body["listen_type"] == "import" and body["payload"][0]["track_metadata"]["track_name"] == "Song"
 assert body["payload"][0]["listened_at"] == 1_700_000_000
 
+# SoundCloud fallback only takes a sure match
+C = lambda t, d, u="x": {"title": t, "duration": d, "uploader": u, "webpage_url": t}
+m = main.sc_match
+assert m("Harder, Better, Faster, Stronger", "Daft Punk", 226.4, [C("Daft Punk - Harder, Better, Faster, Stronger (Far Out Remix)", 228), C("Harder, Better, Faster, Stronger", 226.4, "Daft Punk")])["duration"] == 226.4
+assert m("Harder, Better, Faster, Stronger", "Daft Punk", 226.4, [C("Daft Punk - Harder, Better, Faster, Stronger", 233)]) is None    # length
+assert m("Harder, Better, Faster, Stronger", "Daft Punk", 226.4, [C("Harder, Better, Faster, Stronger", 226, "Some Fan")]) is None   # who
+assert m("Hang On Me - piano version", "St. Vincent", 176, [C("St. Vincent - Hang On Me - piano version", 175)])
+assert m("Song", "Band", 200, [C("Band - Song (live)", 200)]) is None
+
 print("PASS")

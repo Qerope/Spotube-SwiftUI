@@ -199,7 +199,7 @@ def auth(request: Request):
 
 
 ytdlp_version = ""
-yt = {"blocked_until": 0.0, "last_ok": 0, "last_error": "", "last_error_at": 0, "server": 0, "helper": 0, "failed": 0}
+yt = {"blocked_until": 0.0, "last_ok": 0, "last_error": "", "last_error_at": 0, "server": 0, "helper": 0, "failed": 0, "soundcloud": 0}
 BLOCK_SECONDS = 1800  # after YouTube bot-checks the server, go to a Mac helper first for this long
 
 
@@ -592,6 +592,12 @@ async def _download(vid: str) -> Path:
             yt["helper"] += 1
             fetched_by[vid] = "helper"
             return dst
+        if await soundcloud(vid, tmp):
+            tmp.replace(dst)
+            index(vid, dst)
+            yt["soundcloud"] += 1
+            fetched_by[vid] = "soundcloud"
+            return dst
         yt["failed"] += 1
         raise HTTPException(502, detail + ("" if helpers_online() else " (no Mac helper online)"))
     tmp.replace(dst)
@@ -601,6 +607,65 @@ async def _download(vid: str) -> Path:
     yt["last_ok"] = now()
     yt["blocked_until"] = 0
     return dst
+
+
+ALT_WORDS = re.compile(r"\b(remix|cover|live|edit|mix|sped|slowed|reverb|instrumental|karaoke|acoustic|version|bootleg|mashup|nightcore|8d)\b")
+
+
+def _norm(x: str) -> str:
+    return " ".join(re.sub(r"[^\w]+", " ", (x or "").lower()).split())
+
+
+def sc_match(title: str, artist: str, duration: float, cands: list[dict]) -> Optional[dict]:
+    """The SoundCloud result that is this song for sure: same length (±3 s), same title once the artist is taken off,
+    the artist in the title or as the uploader, and no remix/cover/live words the song itself doesn't have."""
+    t, a = _norm(title), _norm(artist)
+    for c in cands:
+        ct, up = _norm(c.get("title")), _norm(c.get("uploader"))
+        bare = ct.removeprefix(a).strip() if ct.startswith(a) else ct
+        if (abs((c.get("duration") or 0) - duration) <= 3 and bare == t and (ct.startswith(a) or a == up or a in up)
+                and set(ALT_WORDS.findall(ct)) <= set(ALT_WORDS.findall(t))):
+            return c
+    return None
+
+
+async def soundcloud(vid: str, out: Path) -> bool:
+    """Last resort when YouTube and every Mac helper fail: the same recording from SoundCloud, only on a sure match.
+    Saved as m4a like everything else; a 30-second preview (SoundCloud Go tracks) is thrown away."""
+    r = db.one("""SELECT t.title, t.artist, t.duration FROM entities e JOIN tracks t ON e.key = 'youtube/m2:' || t.id
+                  WHERE e.kind = 'plugin' AND e.deleted = 0 AND e.value = ?""", (json.dumps(vid),))
+    if not r or not r["title"] or not r["artist"] or not r["duration"]:
+        return False
+
+    async def run(*args, timeout=120):
+        p = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        try:
+            o, _ = await asyncio.wait_for(p.communicate(), timeout)
+        except asyncio.TimeoutError:
+            p.kill(); return 1, b""
+        return p.returncode, o
+    try:
+        code, o = await run(YTDLP, "-q", "--no-warnings", "-j", f"scsearch5:{r['artist']} {r['title']}")
+        cands = [json.loads(l) for l in o.decode(errors="replace").splitlines() if l.startswith("{")]
+        c = sc_match(r["title"], r["artist"], r["duration"], cands)
+        if not c:
+            return False
+        raw = out.with_suffix(".sc")
+        code, _ = await run(YTDLP, "-q", "--no-warnings", "--no-part", "--force-overwrites", "-f", "bestaudio", "-o", str(raw), c["webpage_url"], timeout=150)
+        if code != 0 or not raw.exists():
+            return False
+        code, _ = await run("ffmpeg", "-v", "error", "-y", "-i", str(raw), "-vn", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-f", "mp4", str(out))
+        raw.unlink(missing_ok=True)
+        code2, d = await run("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out), timeout=30)
+        if code != 0 or code2 != 0 or abs(float(d.strip() or 0) - r["duration"]) > 3:
+            out.unlink(missing_ok=True)
+            return False
+        log.info("soundcloud: %s from %s", vid, c["webpage_url"])
+        return True
+    except Exception as e:  # noqa
+        log.info("soundcloud %s: %s", vid, e)
+        out.unlink(missing_ok=True)
+        return False
 
 
 def index(vid: str, dst: Path):
@@ -885,7 +950,7 @@ def dashboard_data() -> dict:
         "devices": devs,
         "audio24": {"requests": a["n"], "hits": a["hits"] or 0, "avgMs": int(a["ms"] or 0), "errors": a["errs"] or 0},
         "sources": [dict(r) for r in db.q("""SELECT date(at / 1000, 'unixepoch', 'localtime') day,
-            sum(src = 'cache') cache, sum(src = 'live') live, sum(src = 'helper') helper, sum(src = 'failed') failed
+            sum(src = 'cache') cache, sum(src IN ('live', 'soundcloud')) live, sum(src = 'helper') helper, sum(src = 'failed') failed
             FROM (SELECT at, coalesce(source, CASE WHEN error IS NOT NULL THEN 'failed' WHEN cache_hit THEN 'cache' ELSE 'live' END) src
                   FROM audio_log WHERE at > ?) GROUP BY day ORDER BY day DESC""", (now() - 14 * 86_400_000,))],
         "audioLog": [dict(r) for r in db.q("""SELECT l.video_id, l.at, l.cache_hit, l.ms, l.error, coalesce(d.name, l.device_id) dev
@@ -991,7 +1056,7 @@ def dashboard(request: Request):
  <div class=stat><span class=label>Streaming · 24 h</span><div class=big>{a["requests"]}</div><div class=delta>requests · {hit} from cache · avg {a["avgMs"]} ms · {a["errors"]} errors</div></div>
  <div class=stat><span class=label>Listening</span><div class=big>{pl["day"]} <small class=muted>today</small></div><div class=delta>{pl["week"]} plays · {pl["hoursWeek"]} h this week · {pl["total"]} all time</div></div>
 </div>
-<div class="alert {ytc or 'ok'}"><span class=label>YouTube</span><span class=msg>{_e(yts)}</span><span class="act muted small">{y["server"]} by server · {y["helper"]} by Mac helpers · {y["failed"]} failed since restart{" · cookies until " + time.strftime("%-d %b %Y", time.gmtime(y["cookiesExpire"])) if y["cookiesExpire"] else ""}</span></div>
+<div class="alert {ytc or 'ok'}"><span class=label>YouTube</span><span class=msg>{_e(yts)}</span><span class="act muted small">{y["server"]} by server · {y["helper"]} by Mac helpers{f" · {y['soundcloud']} from SoundCloud" if y["soundcloud"] else ""} · {y["failed"]} failed since restart{" · cookies until " + time.strftime("%-d %b %Y", time.gmtime(y["cookiesExpire"])) if y["cookiesExpire"] else ""}</span></div>
 {f'<p class="muted small">Last error {_ago(y["last_error_at"])}: {_e(y["last_error"][:140])}</p>' if y["last_error"] else ""}
 {(f'<p class="muted small">ListenBrainz: {d["listenbrainz"]["sent"]} sent since restart' + (f', last error: {_e(d["listenbrainz"]["last_error"][:140])}' if d["listenbrainz"]["last_error"] else "") + "</p>") if d["listenbrainz"]["on"] else ""}
 {sec(1, "Devices")}<table class=table>{dev_rows}</table>
