@@ -8,7 +8,14 @@ import UIKit
 
 /// Sample library for screenshots and layout checks: launch with `-fixtures 1`. Never runs otherwise.
 @MainActor enum Fixtures {
-    static var on: Bool { UserDefaults.standard.bool(forKey: "fixtures") }
+    /// iOS Simulator only: on a Mac this would write sample data into the real app container.
+    static var on: Bool {
+        #if os(iOS) && targetEnvironment(simulator)
+        UserDefaults.standard.bool(forKey: "fixtures")
+        #else
+        false
+        #endif
+    }
 
     static let artByAlbum: [String: String] = [
         "Weightless": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/08/ac/60/08ac6087-4021-0336-dda3-a762ca95bf8e/cover.jpg/600x600bb.jpg",
