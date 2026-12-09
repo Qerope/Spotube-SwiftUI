@@ -1,4 +1,5 @@
 import SwiftUI
+import Letterpress
 
 enum TrackSort: String, CaseIterable, Identifiable {
     case original = "Default Order", title = "Title", artist = "Artist", album = "Album", added = "Date Added", duration = "Duration", popularity = "Popularity"
@@ -86,6 +87,9 @@ struct CollectionView: View {
 
     var body: some View {
         List {
+            #if os(iOS)
+            LPTopBar { sortMenu }.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
+            #endif
             header.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
             if tracks.isEmpty {
                 Group {
@@ -107,21 +111,17 @@ struct CollectionView: View {
             footer.listRowSeparator(.hidden).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
         }
         .listStyle(.plain).scrollContentBackground(.hidden)
-        .background(alignment: .top) {
-            LinearGradient(colors: [(tint ?? .clear).opacity(0.55), .black], startPoint: .top, endPoint: .bottom).frame(height: 520).ignoresSafeArea()
-        }
-        .background(.black)
+        .background(LP.paper)
         .navigationTitle(title)
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Find in \(noun)")
+        .lpChrome()
         #else
         .searchable(text: $filter, placement: .toolbar, prompt: "Find in \(noun)")
-        #endif
         .toolbar {
             ToolbarItem { sortMenu }
-            ToolbarItem { Menu { moreMenu } label: { Image(systemName: "ellipsis.circle") } }
+            ToolbarItem { Menu { moreMenu } label: { LPIcon("more", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) } }
         }
+        #endif
         .task(id: "\(c.id)|\(pm.revision)") { await load() }
         .task(id: art) {
             if let h = details?.color ?? c.color, let col = Color(hex: h) { tint = col }
@@ -146,30 +146,35 @@ struct CollectionView: View {
         #if os(macOS)
         HStack(alignment: .bottom, spacing: 24) {
             CollectionArt(c: Collection(id: c.id, title: title, art: art, kind: c.kind, mosaic: c.mosaic ?? (c.type == .mix || isLive ? tracks.mosaic : nil)), size: 210)
-                .shadow(color: .black.opacity(0.5), radius: 20, y: 10)
+                .padding(10).lpCropMarks()
             VStack(alignment: .leading, spacing: 8) {
-                Text(kindLabel.uppercased()).font(.caption.weight(.bold)).foregroundStyle(.secondary)
-                Text(title).font(.system(size: 34, weight: .bold)).lineLimit(2)
-                subtitleLink.font(.title3)
+                LPLabel(kindLabel)
+                Text(title).font(LP.display(38, .bold)).foregroundStyle(LP.ink).lineLimit(2)
+                subtitleLink.font(LP.display(19, .regular).italic())
                 metaLine
-                if let d = details?.description, !d.isEmpty { Text(d).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
+                if let d = details?.description, !d.isEmpty { Text(d).font(LP.serif(16)).foregroundStyle(LP.ink2).lineLimit(2) }
                 HStack(spacing: 14) { PlayButtons(tracks: shown, context: context); actions }.padding(.top, 6)
             }
             Spacer(minLength: 0)
         }
         .padding(Theme.gutter).padding(.top, 8)
         #else
-        VStack(spacing: 10) {
-            CollectionArt(c: Collection(id: c.id, title: title, art: art, kind: c.kind, mosaic: c.mosaic ?? (c.type == .mix || isLive ? tracks.mosaic : nil)), size: 250)
-                .shadow(color: .black.opacity(0.5), radius: 20, y: 10).padding(.top, 8)
-            Text(title).font(.title2.bold()).multilineTextAlignment(.center)
-            subtitleLink.font(.title3)
+        VStack(alignment: .leading, spacing: 10) {
+            CollectionArt(c: Collection(id: c.id, title: title, art: art, kind: c.kind, mosaic: c.mosaic ?? (c.type == .mix || isLive ? tracks.mosaic : nil)), size: 230)
+                .padding(10).lpCropMarks().frame(maxWidth: .infinity).padding(.top, 4).padding(.bottom, 8)
+            LPLabel(kindLabel)
+            Text(title).font(LP.display(34, .bold)).foregroundStyle(LP.ink).fixedSize(horizontal: false, vertical: true)
+            subtitleLink.font(LP.display(19, .regular).italic())
             metaLine
-            if let d = details?.description, !d.isEmpty { Text(d).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(3) }
-            PlayButtons(tracks: shown, context: context).padding(.top, 4)
+            if let d = details?.description, !d.isEmpty { Text(d).font(LP.serif(16)).foregroundStyle(LP.ink2).lineLimit(3) }
+            PlayButtons(tracks: shown, context: context).padding(.top, 6)
             actions.padding(.top, 2)
+            #if os(iOS)
+            LPFilterField(prompt: "Find in \(noun.lowercased())", text: $filter).padding(.top, 6)
+            #endif
+            LPDoubleRule().padding(.top, 8)
         }
-        .frame(maxWidth: .infinity).padding(.horizontal, Theme.gutter).padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.gutter).padding(.bottom, 4)
         #endif
     }
 
@@ -186,14 +191,14 @@ struct CollectionView: View {
     @ViewBuilder private var subtitleLink: some View {
         if let s = details?.subtitle ?? c.subtitle, !s.isEmpty {
             if let a = details?.artistId {
-                Button { router.open(Collection(id: a, title: s, subtitle: "Artist", kind: "artist")) } label: { Text(s).foregroundStyle(.tint) }.buttonStyle(.plain)
-            } else { Text(s).foregroundStyle(.tint) }
+                Button { router.open(Collection(id: a, title: s, subtitle: "Artist", kind: "artist")) } label: { Text(s).foregroundStyle(LP.accent) }.buttonStyle(.plain)
+            } else { Text(s).foregroundStyle(LP.ink2) }
         }
     }
 
     private var metaLine: some View {
         let parts = [isAlbum ? details?.year : nil, details?.followers.map { "\($0.compact) saves" }, tracks.isEmpty ? nil : tracks.summary].compactMap { $0 }
-        return Text(parts.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
+        return Text(parts.joined(separator: " · ")).font(LP.display(15, .regular)).monospacedDigit().foregroundStyle(LP.ink2)
     }
 
     @ViewBuilder private var actions: some View {
@@ -201,14 +206,14 @@ struct CollectionView: View {
             if [.album, .playlist, .spotifyLiked].contains(c.type), !lib.isSavedInSpotify(c) {
                 let col = Collection(id: c.id, title: title, subtitle: details?.subtitle ?? c.subtitle, art: art, kind: c.kind ?? details?.kind, color: details?.color)
                 Button { lib.toggleSave(col); router.flash(lib.isSaved(col) ? "Added to Library" : "Removed from Library") } label: {
-                    Image(systemName: lib.isSaved(c) ? "checkmark.circle.fill" : "plus.circle")
-                }.help(lib.isSaved(c) ? "In your library" : "Add to Library")
+                    LPIcon(lib.isSaved(c) ? "check" : "plus", size: 24).frame(width: 44, height: 44)
+                }.help(lib.isSaved(c) ? "In your library" : "Add to Library").accessibilityLabel(lib.isSaved(c) ? "In your library" : "Add to library")
             }
             DownloadButton(tracks: tracks)
-            if let u = c.shareURL { ShareLink(item: u) { Image(systemName: "square.and.arrow.up") } }
-            Menu { moreMenu } label: { Image(systemName: "ellipsis") }.menuIndicator(.hidden).fixedSize()
+            if let u = c.shareURL { ShareLink(item: u) { LPIcon("share", size: 24).frame(width: 44, height: 44) } }
+            Menu { moreMenu } label: { LPIcon("more", size: 24).frame(width: 44, height: 44) }.menuIndicator(.hidden).fixedSize()
         }
-        .font(.title2).buttonStyle(.borderless).foregroundStyle(.tint)
+        .buttonStyle(.borderless).foregroundStyle(LP.accent)
     }
 
     @ViewBuilder private var moreMenu: some View {
@@ -240,7 +245,7 @@ struct CollectionView: View {
                 Text(sort == .original ? "Normal" : sort == .added || sort == .duration || sort == .popularity ? "Lowest / Oldest First" : "A → Z").tag(true)
                 Text(sort == .original ? "Reversed" : sort == .added || sort == .duration || sort == .popularity ? "Highest / Newest First" : "Z → A").tag(false)
             }.pickerStyle(.inline)
-        } label: { Image(systemName: "arrow.up.arrow.down") }
+        } label: { LPIcon("sort", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }
         .help("Sort")
     }
 
@@ -254,12 +259,12 @@ struct CollectionView: View {
                     Text(tracks.summary)
                     if let l = d.label { Text(l) }
                     if let cp = d.copyright, !cp.isEmpty { Text(cp).lineLimit(2) }
-                }.font(.footnote).foregroundStyle(.secondary).padding(.horizontal, Theme.gutter)
+                }.font(LP.serif(14)).foregroundStyle(LP.ink2).padding(.horizontal, Theme.gutter)
                 if let more = d.more, !more.isEmpty {
                     Shelf(title: "More by \(d.subtitle ?? "this artist")") { ForEach(more) { CollectionCard(c: $0, size: 140) } }
                 }
             } else if !tracks.isEmpty, !isAlbum {
-                Text(tracks.summary).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, Theme.gutter)
+                Text(tracks.summary).font(LP.serif(14)).foregroundStyle(LP.ink2).padding(.horizontal, Theme.gutter)
             }
         }.padding(.vertical, 20).padding(.bottom, 20)
     }

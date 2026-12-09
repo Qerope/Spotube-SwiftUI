@@ -1,4 +1,5 @@
 import SwiftUI
+import Letterpress
 import AVFoundation
 
 @main struct SpotubeLiteApp: App {
@@ -11,8 +12,16 @@ import AVFoundation
         if !UserDefaults.standard.bool(forKey: "accentV2") {
             UserDefaults.standard.set("Red", forKey: "accent"); UserDefaults.standard.set(true, forKey: "accentV2")
         }
+        // Letterpress: everyone moves to the kit's violet once; the picker still offers the others.
+        if !UserDefaults.standard.bool(forKey: "accentV4") {
+            UserDefaults.standard.set("Red", forKey: "accent"); UserDefaults.standard.set(true, forKey: "accentV4")
+        }
+        #if os(iOS)
+        LPNavBar.install()
+        #endif
         Cloud.shared.start()
         _ = Library.shared
+        Fixtures.install()
         VideoHub.registerSync()
         let flush = { MainActor.assumeIsolated { Player.shared.flush(); Task { await Cloud.shared.syncNow() } } }
         #if os(macOS)
@@ -34,10 +43,16 @@ import AVFoundation
 
     var body: some Scene {
         WindowGroup(id: "main") {
-            RootView()
+            Group {
+                #if os(macOS)
+                if UserDefaults.standard.bool(forKey: "fixtureSidebarOnly") { Sidebar().frame(width: 260) } else { RootView() }
+                #else
+                RootView()
+                #endif
+            }
                 .environment(PluginManager.shared).environment(Player.shared).environment(router)
                 .environment(Library.shared).environment(Downloads.shared).environment(Cloud.shared)
-                .preferredColorScheme(.dark).tint(Theme.color(accent))
+                .lpPage().fontDesign(.serif).tint(Theme.color(accent))
                 #if os(macOS)
                 .frame(minWidth: 900, minHeight: 560)
                 #endif
@@ -77,11 +92,11 @@ import AVFoundation
             SettingsView().frame(width: 560, height: 620)
                 .environment(PluginManager.shared).environment(Player.shared).environment(router)
                 .environment(Library.shared).environment(Downloads.shared).environment(Cloud.shared)
-                .preferredColorScheme(.dark).tint(Theme.color(accent))
+                .lpPage().fontDesign(.serif).tint(Theme.color(accent))
         }
         // Menu bar player: music keeps playing with the window closed.
         MenuBarExtra {
-            MenuBarPlayer().environment(Player.shared).environment(router).environment(Library.shared).preferredColorScheme(.dark)
+            MenuBarPlayer().environment(Player.shared).environment(router).environment(Library.shared).lpPage().fontDesign(.serif)
         } label: {
             Image(systemName: Player.shared.playing ? "waveform" : "music.note")
         }
@@ -91,11 +106,11 @@ import AVFoundation
 }
 
 enum Theme {
-    static let defaultAccent = "Violet"
+    static let defaultAccent = "Red"
     /// Apple Music red (#FA2D48).
     static let red = Color(red: 250 / 255, green: 45 / 255, blue: 72 / 255)
     static let accents: [(String, Color)] = [
-        ("Violet", Color(red: 157 / 255, green: 139 / 255, blue: 1)), ("Red", red), ("Green", Color(red: 0.12, green: 0.84, blue: 0.38)),
+        ("Red", LP.accent), ("Violet", Color(red: 0.35, green: 0.18, blue: 0.61)), ("Green", Color(red: 0.12, green: 0.84, blue: 0.38)),
         ("Pink", Color(red: 1, green: 0.33, blue: 0.6)), ("Orange", .orange), ("Yellow", .yellow),
         ("Blue", Color(red: 0.25, green: 0.55, blue: 1)), ("Teal", .teal),
     ]
@@ -140,7 +155,7 @@ struct MenuBarPlayer: View {
                 Button("Quit") { NSApp.terminate(nil) }
             }.buttonStyle(.borderless).font(.caption)
         }
-        .padding(14).frame(width: 320).background(.black)
+        .padding(14).frame(width: 320).background(LP.paper)
     }
 }
 #endif

@@ -1,4 +1,5 @@
 import SwiftUI
+import Letterpress
 
 struct ArtistView: View {
     let c: Collection
@@ -18,6 +19,9 @@ struct ArtistView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 28) {
+                #if os(iOS)
+                LPTopBar { EmptyView() }.padding(.bottom, -28)
+                #endif
                 hero
                 if let page {
                     buttons(page)
@@ -45,58 +49,41 @@ struct ArtistView: View {
             }
             .padding(.bottom, 30)
         }
-        .scrollContentBackground(.hidden).background(.black)
-        #if os(iOS)
-        .ignoresSafeArea(edges: .top)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        #endif
+        .scrollContentBackground(.hidden).background(LP.paper)
+        .lpChrome()
         .navigationTitle(name)
         .task(id: "\(c.id)|\(pm.revision)") { await load() }
         .refreshable { await load() }
     }
 
     private var hero: some View {
-        ZStack(alignment: .bottomLeading) {
-            GeometryReader { g in
-                Art(url: page?.header ?? page?.art ?? c.art, size: nil, radius: 0, square: false)
-                    .frame(width: g.size.width, height: g.size.height).clipped()
-            }
-            LinearGradient(colors: [.clear, .black.opacity(0.3), .black], startPoint: .top, endPoint: .bottom)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(name).font(.system(size: 44, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.5).shadow(radius: 10)
-                if let m = page?.monthlyListeners, m > 0 { Text("\(m.compact) monthly listeners").font(.subheadline).foregroundStyle(.secondary) }
-            }.padding(Theme.gutter)
-        }
-        #if os(macOS)
-        .frame(height: 320)
-        #else
-        .frame(height: 380)
-        #endif
-        .clipped()
+        VStack(alignment: .leading, spacing: 14) {
+            Art(url: page?.header ?? page?.art ?? c.art, size: nil, radius: 0, key: c.id)
+                .aspectRatio(1.35, contentMode: .fit).frame(maxWidth: .infinity).padding(10).lpCropMarks()
+            LPLabel("Artist")
+            Text(name).font(LP.display(44, .bold)).lineLimit(2).minimumScaleFactor(0.5)
+            if let m = page?.monthlyListeners, m > 0 { Text("\(m.compact) monthly listeners").font(LP.display(18, .regular).italic()).foregroundStyle(LP.ink2) }
+            LPDoubleRule()
+        }.padding(.horizontal, Theme.gutter).padding(.top, 8)
     }
 
     private func buttons(_ p: ArtistPage) -> some View {
         HStack(spacing: 12) {
             PlayButtons(tracks: p.tracks, context: context)
             Button { player.startRadio(Track(id: "seed-" + c.id, title: name, artist: name, extra: ["artistUri": c.id])) } label: {
-                Image(systemName: "dot.radiowaves.left.and.right")
-            }.buttonStyle(CapsuleButton()).help("Start Station")
+                Text("Station")
+            }.buttonStyle(.lp).help("Start Station")
             if !lib.isSavedInSpotify(saveItem) {
                 Button { lib.toggleSave(saveItem); router.flash(lib.isSaved(saveItem) ? "Following \(name)" : "Unfollowed \(name)") } label: {
-                    Image(systemName: lib.isSaved(saveItem) ? "checkmark" : "plus")
-                }.buttonStyle(CapsuleButton()).help(lib.isSaved(saveItem) ? "Following" : "Follow")
+                    Text(lib.isSaved(saveItem) ? "Following" : "Follow")
+                }.buttonStyle(.lp).help(lib.isSaved(saveItem) ? "Following" : "Follow")
             }
         }.padding(.horizontal, Theme.gutter)
     }
 
     private func popular(_ tracks: [Track]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Top Songs").font(.title2.bold())
-                Spacer()
-                if tracks.count > 5 { Button(allTop ? "Show Less" : "Show All") { withAnimation { allTop.toggle() } }.buttonStyle(.borderless).foregroundStyle(.tint) }
-            }
+            LySectionHead(title: "Top songs", action: tracks.count > 5 ? (allTop ? "Show less" : "Show all", { withAnimation { allTop.toggle() } }) : nil)
             ForEach(Array(tracks.prefix(allTop ? 50 : 5).enumerated()), id: \.offset) { i, t in
                 TrackRow(t: t, trailing: t.plays.map { "\($0.compact) plays" }) { player.play(tracks, at: i, context: context) }
             }
@@ -106,26 +93,24 @@ struct ArtistView: View {
     @ViewBuilder private func about(_ p: ArtistPage) -> some View {
         if !(p.bio ?? "").isEmpty || (p.followers ?? 0) > 0 {
             VStack(alignment: .leading, spacing: 10) {
-                Text("About").font(.title2.bold())
+                LySectionHead(title: "About")
                 if let bio = p.bio, !bio.isEmpty {
-                    Text(bio).foregroundStyle(.secondary).lineLimit(bioOpen ? nil : 5)
-                    Button(bioOpen ? "Less" : "More") { withAnimation { bioOpen.toggle() } }.buttonStyle(.borderless).foregroundStyle(.tint)
+                    Text(bio).font(LP.serif(17)).foregroundStyle(LP.ink2).lineLimit(bioOpen ? nil : 5)
+                    Button(bioOpen ? "Less" : "More") { withAnimation { bioOpen.toggle() } }.buttonStyle(.borderless).foregroundStyle(LP.accent)
                 }
                 HStack(spacing: 30) {
                     if let f = p.followers, f > 0 { stat("\(f.compact)", "Followers") }
                     if let m = p.monthlyListeners, m > 0 { stat("\(m.compact)", "Monthly Listeners") }
                 }
                 if let cities = p.topCities, !cities.isEmpty {
-                    Text("Top cities: " + cities.prefix(5).joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary)
+                    Text("Top cities: " + cities.prefix(5).joined(separator: " · ")).font(LP.serif(14)).foregroundStyle(LP.ink2)
                 }
             }
-            .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(.horizontal, Theme.gutter)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.gutter)
         }
     }
     private func stat(_ v: String, _ l: String) -> some View {
-        VStack(alignment: .leading) { Text(v).font(.title3.bold()); Text(l).font(.caption).foregroundStyle(.secondary) }
+        LPStat(l, v)
     }
 
     private func load() async {

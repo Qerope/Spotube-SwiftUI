@@ -1,4 +1,5 @@
 import SwiftUI
+import Letterpress
 
 struct HomeView: View {
     @Environment(Player.self) var player
@@ -11,50 +12,51 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 30) {
-                Text(greeting).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, Theme.gutter)
-                    #if os(macOS)
-                    .overlay(alignment: .bottomLeading) { Text("Home").font(.largeTitle.bold()).offset(y: 38).padding(.horizontal, Theme.gutter) }
-                    .padding(.bottom, 34)
+            LazyVStack(alignment: .leading, spacing: 34) {
+                LPPageHead(kicker: Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)), title: greeting, trailing: Date.now.formatted(.dateTime.year())) {
+                    #if os(iOS)
+                    ProfileMenu()
                     #endif
+                }
+                    .padding(.horizontal, Theme.gutter)
                 HandoffCard()
                 if pm.metadata?.has("login") == true, lib.spotifyPlaylists.isEmpty, recent.isEmpty, lib.favorites.isEmpty { onboarding }
+                let mixes = Mixes.all()
+                if let lead = mixes.first { LeadStory(c: lead).padding(.horizontal, Theme.gutter) }
+                if let s = stats, !s.topTracks.isEmpty { topSongs(s) }
                 if !recent.isEmpty {
-                    Shelf(title: "Recently Played") { ForEach(recent) { CollectionCard(c: $0) } }
+                    Shelf(title: "Recently played") { ForEach(recent) { CollectionCard(c: $0) } }
                 }
                 let releases = Discovery.shared.shelf
                 if !releases.isEmpty {
-                    Shelf(title: "New Releases", subtitle: "From artists you listen to") { ForEach(releases) { CollectionCard(c: $0) } }
+                    Shelf(title: "New releases", subtitle: "From artists you listen to") { ForEach(releases) { CollectionCard(c: $0) } }
                 }
-                let mixes = Mixes.all()
-                if !mixes.isEmpty {
-                    Shelf(title: "Made for You", subtitle: "Mixes built from your listening") { ForEach(mixes) { CollectionCard(c: $0) } }
+                if mixes.count > 1 {
+                    Shelf(title: "Made for you", subtitle: "Mixes built from your listening") { ForEach(mixes.dropFirst()) { CollectionCard(c: $0) } }
                 }
-                if let s = stats, !s.topTracks.isEmpty { topSongs(s) }
                 if !lib.allPlaylists.isEmpty {
-                    Shelf(title: "Your Playlists", seeAll: { router.push(.library(.playlists)) }) { ForEach(lib.allPlaylists.prefix(20)) { CollectionCard(c: $0) } }
+                    Shelf(title: "Your playlists", seeAll: { router.push(.library(.playlists)) }) { ForEach(lib.allPlaylists.prefix(20)) { CollectionCard(c: $0) } }
                 }
                 if !lib.albums.isEmpty {
-                    Shelf(title: "Your Albums", seeAll: { router.push(.library(.albums)) }) { ForEach(lib.albums.prefix(20)) { CollectionCard(c: $0) } }
+                    Shelf(title: "Your albums", seeAll: { router.push(.library(.albums)) }) { ForEach(lib.albums.prefix(20)) { CollectionCard(c: $0) } }
                 }
                 let artists = topArtists
                 if !artists.isEmpty {
-                    Shelf(title: "Your Top Artists", subtitle: "Last 30 days") { ForEach(artists) { CollectionCard(c: $0, size: 130) } }
+                    Shelf(title: "Your top artists", subtitle: "Last 30 days") { ForEach(artists) { CollectionCard(c: $0, size: 130) } }
                 }
                 if !player.history.isEmpty {
-                    Shelf(title: "Played on This Device", seeAll: { router.push(.library(.recent)) }) {
+                    Shelf(title: "Played on this device", seeAll: { router.push(.library(.recent)) }) {
                         ForEach(Array(player.history.prefix(15).enumerated()), id: \.element.id) { i, t in
                             TrackCard(t: t) { player.play(Array(player.history.prefix(50)), at: i, context: PlayContext(id: "history", title: "Recently Played")) }
                         }
                     }
                 }
             }
-            .padding(.vertical, 12)
+            .padding(.bottom, 12)
         }
-        .scrollContentBackground(.hidden).background(.black)
+        .scrollContentBackground(.hidden).background(LP.paper)
         #if os(iOS)
-        .navigationTitle("Home")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { ProfileMenu() } }
+        .lpChrome()
         #endif
         .refreshable { await load() }
         .task(id: cloud.status == .online) { await load() }
@@ -92,39 +94,29 @@ struct HomeView: View {
 
     private func topSongs(_ s: Stats) -> some View {
         let tracks = s.topTracks.prefix(20).map(\.track)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Top Songs").font(.title2.bold())
-                    Text("Your most played, last 30 days").font(.subheadline).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("Replay") { router.push(.stats) }.buttonStyle(.borderless).foregroundStyle(.tint)
-            }.padding(.horizontal, Theme.gutter)
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHGrid(rows: Array(repeating: GridItem(.fixed(52), spacing: 6), count: 4), spacing: 24) {
-                    ForEach(Array(tracks.enumerated()), id: \.element.id) { i, t in
-                        TrackRow(t: t, showAlbum: false, trailing: "\(s.topTracks[i].plays) plays") {
-                            player.play(Array(tracks), at: i, context: PlayContext(id: "mix:replay", title: "Top Songs"))
-                        }.frame(width: 330)
+        return VStack(alignment: .leading, spacing: 8) {
+            LySectionHead(title: "Top songs", subtitle: "Your most played, last 30 days", action: ("Replay", { router.push(.stats) })).padding(.horizontal, Theme.gutter)
+            VStack(spacing: 0) {
+                ForEach(Array(tracks.prefix(5).enumerated()), id: \.element.id) { i, t in
+                    TrackRow(t: t, number: i + 1, showAlbum: false, trailing: "\(s.topTracks[i].plays) plays") {
+                        player.play(Array(tracks), at: i, context: PlayContext(id: "mix:replay", title: "Top Songs"))
                     }
-                }.padding(.horizontal, Theme.gutter)
-            }.scrollClipDisabled()
+                }
+            }.padding(.horizontal, Theme.gutter)
         }
     }
 
     private var onboarding: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Connect Spotify", systemImage: "person.crop.circle.badge.plus").font(.title3.bold())
-            Text("Log in to Spotify to bring in your playlists, Liked Songs and saved albums. Logging in on one device logs in all your devices.")
-                .foregroundStyle(.secondary)
-            Button("Log In to Spotify") {
+        VStack(alignment: .leading, spacing: 12) {
+            LPLabel("Spotify")
+            Text("Bring in your library").font(LP.display(24, .bold))
+            Text("Log in to Spotify to see your playlists, Liked Songs and saved albums on every device.").font(LP.serif(17)).foregroundStyle(LP.ink2)
+            Button("Log in to Spotify") {
                 guard let p = pm.plugins.first(where: { $0.has("login") }) else { return }
                 Task { let _: String? = try? await p.call("login", timeout: 900); pm.revision += 1; await lib.refreshSpotify() }
-            }.buttonStyle(.borderedProminent)
+            }.buttonStyle(.lpPrimary)
         }
-        .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16)).padding(.horizontal, Theme.gutter)
+        .frame(maxWidth: .infinity, alignment: .leading).lpPanel().padding(.horizontal, Theme.gutter)
     }
 
     private func load() async {
@@ -145,13 +137,38 @@ struct TrackCard: View {
     var body: some View {
         Button(action: play) {
             VStack(alignment: .leading, spacing: 6) {
-                Art(url: t.art, size: size).shadow(color: .black.opacity(0.4), radius: 8, y: 4)
-                Text(t.title).font(.callout.weight(.medium)).lineLimit(1)
-                Text(t.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Art(url: t.art, size: size, key: t.album ?? t.id)
+                Text(t.title).font(LP.display(17, .bold)).lineLimit(1)
+                Text(t.artist).font(LP.serif(14)).foregroundStyle(LP.ink2).lineLimit(1)
             }.frame(width: size).contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle()).foregroundStyle(.primary)
+        .buttonStyle(PressStyle()).foregroundStyle(LP.ink)
         .contextMenu { TrackMenu(t: t) }
+    }
+}
+
+/// The front-page story: the first mix, with its cover framed by crop marks.
+struct LeadStory: View {
+    let c: Collection
+    @Environment(Player.self) var player
+    @Environment(Router.self) var router
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 28) { text; plate(240) }
+            VStack(alignment: .leading, spacing: 20) { plate(220).frame(maxWidth: .infinity); text }
+        }
+    }
+    private func plate(_ side: CGFloat) -> some View { CollectionArt(c: c, size: side).lpCropMarks().padding(10) }
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LPLabel("Made for you")
+            Text(c.title).font(LP.display(34, .bold)).fixedSize(horizontal: false, vertical: true)
+            if let s = c.subtitle { Text(s).font(LP.display(18, .regular).italic()).foregroundStyle(LP.ink2) }
+            HStack(spacing: 12) {
+                Button("Play") { Task { if let t = try? await Catalog.tracks(c), !t.isEmpty { player.play(t, context: c.context) } } }.buttonStyle(.lpPrimary)
+                Button("Open") { router.open(c) }.buttonStyle(.lp)
+            }.padding(.top, 6)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -162,19 +179,16 @@ struct HandoffCard: View {
     var body: some View {
         if let d = candidate, let s = d.state, let t = s.current {
             HStack(spacing: 14) {
-                Art(url: t.art, size: 64)
+                Art(url: t.art, size: 64, key: t.album ?? t.id)
                 VStack(alignment: .leading, spacing: 3) {
-                    Label(s.playing ? "Playing on \(d.name ?? "another device")" : "Continue from \(d.name ?? "another device")", systemImage: d.icon)
-                        .font(.caption.weight(.semibold)).foregroundStyle(.tint)
-                    Text(t.title).font(.headline).lineLimit(1)
-                    Text("\(t.artist) · \(s.position.mmss)").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    LPLabel(s.playing ? "Playing on \(d.name ?? "another device")" : "Continue from \(d.name ?? "another device")")
+                    Text(t.title).font(LP.display(19, .bold)).lineLimit(1)
+                    Text("\(t.artist) · \(s.position.mmss)").font(LP.serif(15)).foregroundStyle(LP.ink2).lineLimit(1)
                 }
                 Spacer()
-                Button { player.takeOver(d) } label: { Label("Play Here", systemImage: "play.fill").lineLimit(1) }.buttonStyle(.borderedProminent).fixedSize()
+                Button("Play here") { player.takeOver(d) }.buttonStyle(.lpPrimary).fixedSize()
             }
-            .padding(14)
-            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(.horizontal, Theme.gutter)
+            .lpPanel().padding(.horizontal, Theme.gutter)
         }
     }
     private var candidate: Device? {
@@ -194,7 +208,7 @@ struct ProfileMenu: View {
         Menu {
             Button { router.push(.stats) } label: { Label("Replay", systemImage: "chart.bar.xaxis") }
             Button { router.push(.settings) } label: { Label("Settings", systemImage: "gearshape") }
-        } label: { Image(systemName: "person.crop.circle").font(.title3) }
+        } label: { LPIcon("user", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }
     }
 }
 #endif

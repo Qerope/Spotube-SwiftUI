@@ -1,4 +1,5 @@
 import SwiftUI
+import Letterpress
 
 struct SearchView: View {
     enum Scope: String, CaseIterable { case all = "Top Results", songs = "Songs", artists = "Artists", albums = "Albums", playlists = "Playlists", library = "Your Library" }
@@ -18,19 +19,21 @@ struct SearchView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
+                LPPageHead(kicker: "Find", title: "Search").padding(.horizontal, Theme.gutter)
+                #if os(iOS)
+                LPFilterField(prompt: "Artists, songs, albums, playlists", text: $q).focused($focused).onSubmit { remember(q) }.padding(.horizontal, Theme.gutter)
+                #endif
                 if q.trimmingCharacters(in: .whitespaces).isEmpty { idle } else { results }
-            }.padding(.vertical, 12)
+            }.padding(.bottom, 12)
         }
-        .scrollContentBackground(.hidden).background(.black)
+        .scrollContentBackground(.hidden).background(LP.paper)
         .scrollDismissesKeyboard(.immediately)
-        .navigationTitle("Search")
+        .navigationTitle("Search").lpChrome()
         #if os(macOS)
         .searchable(text: $q, placement: .toolbar, prompt: "Artists, Songs, Albums, Playlists")
-        #else
-        .searchable(text: $q, prompt: "Artists, Songs, Albums, Playlists")
-        #endif
         .searchFocused($focused)
         .onSubmit(of: .search) { remember(q) }
+        #endif
         .task(id: q) {
             let s = q.trimmingCharacters(in: .whitespaces)
             guard !s.isEmpty else { result = nil; err = nil; return }
@@ -55,49 +58,32 @@ struct SearchView: View {
     @ViewBuilder private var idle: some View {
         if !recent.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Recently Searched").font(.title3.bold())
-                    Spacer()
-                    Button("Clear") { recent = []; UserDefaults.standard.set(recent, forKey: "recentSearches") }.buttonStyle(.borderless).foregroundStyle(.tint)
-                }
+                LySectionHead(title: "Recently searched", action: ("Clear", { recent = []; UserDefaults.standard.set(recent, forKey: "recentSearches") }))
                 ForEach(recent, id: \.self) { s in
                     Button { q = s } label: {
-                        HStack { Image(systemName: "clock.arrow.circlepath").foregroundStyle(.secondary); Text(s); Spacer() }
-                            .padding(.vertical, 8).contentShape(Rectangle())
+                        HStack(spacing: 12) { LPIcon("clock", size: 18).foregroundStyle(LP.ink2); Text(s).font(LP.serif(18)); Spacer() }
+                            .frame(minHeight: 48).contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                    Divider()
+                    Rectangle().fill(LP.line).frame(height: 1)
                 }
             }.padding(.horizontal, Theme.gutter)
         }
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Browse Your Library").font(.title3.bold())
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 12) {
-                ForEach(LibrarySection.allCases) { s in
-                    Button { router.push(.library(s)) } label: {
-                        Label(s.rawValue, systemImage: s.icon).font(.headline).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                            .padding(.horizontal, 14).background(tileColor(s).gradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }.buttonStyle(PressStyle()).foregroundStyle(.white)
-                }
+        VStack(alignment: .leading, spacing: 4) {
+            LySectionHead(title: "Browse your library")
+            ForEach(LibrarySection.allCases) { s in
+                Button { router.push(.library(s)) } label: {
+                    HStack(spacing: 12) { LPIcon(s.lpIcon, size: 22).foregroundStyle(LP.accent).frame(width: 28); Text(s.rawValue).font(LP.serif(19)); Spacer(); LPIcon("chevron-right", size: 16).foregroundStyle(LP.ink3) }
+                        .frame(minHeight: 52).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                Rectangle().fill(LP.line).frame(height: 1)
             }
         }.padding(.horizontal, Theme.gutter)
-    }
-    private func tileColor(_ s: LibrarySection) -> Color {
-        [.pink, .purple, .indigo, .red, .green, .orange][LibrarySection.allCases.firstIndex(of: s)! % 6]
     }
 
     // MARK: Results
 
     @ViewBuilder private var results: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(Scope.allCases, id: \.self) { s in
-                    Button(s.rawValue) { withAnimation(.snappy) { scope = s } }
-                        .font(.subheadline.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 7)
-                        .background(scope == s ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.white.opacity(0.09)), in: Capsule())
-                        .foregroundStyle(scope == s ? .black : .primary).buttonStyle(.plain)
-                }
-            }.padding(.horizontal, Theme.gutter)
-        }
+        LPChoiceChips(options: Scope.allCases.map { ($0, $0.rawValue) }, selection: $scope)
         if loading && result == nil { ProgressView().frame(maxWidth: .infinity).padding(40) }
         if let err, result == nil { EmptyState(title: "Search failed", icon: "exclamationmark.triangle", message: err) }
         if let r = result {

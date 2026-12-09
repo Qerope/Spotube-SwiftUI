@@ -1,4 +1,5 @@
 import SwiftUI
+import Letterpress
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
@@ -22,8 +23,11 @@ struct SettingsView: View {
         @Bindable var cloud = cloud
         @Bindable var player = player
         @Bindable var dl = dl
-        Form {
-            Section("Spotify") {
+        LPForm {
+            #if os(iOS)
+            LPPageHead(kicker: "Preferences", title: "Settings").listRowInsets(EdgeInsets(top: 0, leading: Theme.gutter, bottom: 8, trailing: Theme.gutter)).listRowSeparator(.hidden)
+            #endif
+            LPFormSection("Spotify") {
                 LabeledContent("Account", value: spotifyIn ? "Logged in" : "Not logged in")
                 if let p = pm.plugins.first(where: { $0.has("login") }) {
                     if spotifyIn {
@@ -56,10 +60,10 @@ struct SettingsView: View {
                 #if os(macOS)
                 Toggle("Fetch songs for my other devices", isOn: $cloud.helper)
                 #endif
-            } header: { Text("Server") }
+            } header: { LPFormHeader("Server") }
 
             if !cloud.devices.isEmpty {
-                Section("Devices") {
+                LPFormSection("Devices") {
                     ForEach(cloud.devices) { d in
                         HStack {
                             Image(systemName: d.icon).frame(width: 24)
@@ -75,7 +79,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Playback") {
+            LPFormSection("Playback") {
                 Toggle("Crossfade", isOn: Binding(get: { player.crossfade > 0 }, set: { player.crossfade = $0 ? 6 : 0 }))
                 if player.crossfade > 0 {
                     LabeledContent {
@@ -94,7 +98,7 @@ struct SettingsView: View {
                 Toggle("Download only on Wi-Fi", isOn: $dl.wifiOnly)
             }
 
-            Section("Storage") {
+            LPFormSection("Storage") {
                 LabeledContent("Downloaded", value: "\(dl.items.count) songs · \(dl.totalBytes.bytes)")
                 LabeledContent("Cached songs", value: cacheSize.bytes)
                 Picker("Cache limit", selection: $cacheLimit) {
@@ -106,23 +110,24 @@ struct SettingsView: View {
                     } message: { Text("Downloads are kept. Cached songs will stream again next time.") }
             }
 
-            Section("Appearance") {
+            LPFormSection("Appearance") {
                 Picker("Accent color", selection: $accent) {
                     ForEach(Theme.accents, id: \.0) { a in Label { Text(a.0) } icon: { Circle().fill(a.1).frame(width: 12, height: 12) }.tag(a.0) }
                 }
+                LPOLEDToggle()
             }
 
             PluginsSection()
 
-            Section("About") {
+            LPFormSection("About") {
                 LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")
                 LabeledContent("Device", value: cloud.deviceName)
                 Link("Lyrics by LRCLIB", destination: URL(string: "https://lrclib.net")!)
                 Link("Source code", destination: URL(string: "https://github.com/Qerope/Spotube-SwiftUI")!)
             }
         }
-        .formStyle(.grouped).scrollContentBackground(.hidden).background(.black)
-        .navigationTitle("Settings")
+        .scrollContentBackground(.hidden).background(LP.paper).font(LP.serif(17)).tint(LP.accent)
+        .navigationTitle("Settings").lpChrome()
         .onAppear { url = cloud.url; token = cloud.token; cacheSize = AudioCache.size }
         .task(id: pm.revision) {
             if let p = pm.plugins.first(where: { $0.has("loggedIn") }) { spotifyIn = (try? await p.call("loggedIn")) ?? false }
@@ -176,7 +181,7 @@ struct PluginsSection: View {
             }
             Button("Install from File…") { importing = true }
             if let msg { Text(msg).font(.footnote).foregroundStyle(.secondary) }
-        } header: { Text("Plugins") }
+        } header: { LPFormHeader("Plugins") }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.javaScript, .plainText]) { r in Task { await install(try? r.get()) } }
     }
     private func install(_ u: URL?) async {

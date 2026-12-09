@@ -1,4 +1,5 @@
 import SwiftUI
+import Letterpress
 import WebKit
 
 enum LibrarySection: String, CaseIterable, Identifiable, Hashable {
@@ -71,7 +72,13 @@ struct RouteView: View {
 }
 
 extension View {
-    func withDestinations() -> some View { navigationDestination(for: Route.self) { RouteView(route: $0) } }
+    func withDestinations() -> some View {
+        #if os(iOS)
+        navigationDestination(for: Route.self) { RouteView(route: $0).lpPush() }
+        #else
+        navigationDestination(for: Route.self) { RouteView(route: $0) }
+        #endif
+    }
 }
 
 struct RootView: View {
@@ -87,9 +94,7 @@ struct RootView: View {
         content
             .overlay(alignment: .top) {
                 if let t = router.toast {
-                    Text(t).font(.callout.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(.ultraThinMaterial, in: Capsule()).padding(.top, 12)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                    LPToast(t).padding(.top, 12).transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
             .animation(.spring(duration: 0.35), value: router.toast)
@@ -167,67 +172,72 @@ struct RootView: View {
             Tab("Videos", systemImage: "play.rectangle.fill", value: AppTab.videos) {
                 NavigationStack(path: router.path(.videos)) { VideosView() }
             }
-            Tab(value: AppTab.search, role: .search) {
+            Tab("Search", systemImage: "magnifyingglass", value: AppTab.search) {
                 NavigationStack(path: router.path(.search)) { SearchView().withDestinations() }
             }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
-        .modifier(MiniPlayerHost(enabled: player.current != nil))
+        .toolbarVisibility(.hidden, for: .tabBar)
+        .overlay(alignment: .top) { LPStatusScrim() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) { if player.current != nil { MiniPlayerAccessory() }; LPTabBar(selection: $router.tab, items: [(AppTab.home, "Home", "home"), (.library, "Library", "layers"), (.videos, "Videos", "play"), (.search, "Search", "search")]) }
+        }
         .fullScreenCover(isPresented: $router.showFull) { FullPlayer() }
         #endif
     }
 }
 
-#if os(iOS)
-/// Shows the mini player above the tab bar (hidden when nothing is queued, on iOS 26.1+).
-struct MiniPlayerHost: ViewModifier {
-    let enabled: Bool
-    func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) { content.tabViewBottomAccessory(isEnabled: enabled) { MiniPlayerAccessory() } }
-        else { content.tabViewBottomAccessory { MiniPlayerAccessory() } }
-    }
-}
-#endif
 
 #if os(macOS)
 struct Sidebar: View {
     @Environment(Router.self) var router
     @Environment(Library.self) var lib
     @Environment(Cloud.self) var cloud
+    @Environment(Downloads.self) var dl
+    @Environment(Player.self) var player
     var body: some View {
-        @Bindable var router = router
-        List(selection: $router.sidebar) {
-            Section {
-                Label("Home", systemImage: "house").tag(SidebarItem.home)
-                Label("Search", systemImage: "magnifyingglass").tag(SidebarItem.search)
-                Label("Videos", systemImage: "play.rectangle").tag(SidebarItem.videos)
-                Label("Replay", systemImage: "chart.bar.xaxis").tag(SidebarItem.stats)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Lyd").font(LP.display(34, .bold)).padding(.top, 8).accessibilityAddTraits(.isHeader)
+                    LPDoubleRule().padding(.top, 4).padding(.bottom, 8)
+                    row("Home", nil, .home); row("Search", nil, .search); row("Videos", nil, .videos); row("Replay", nil, .stats)
+                    part("Library")
+                    ForEach(LibrarySection.allCases) { s in row(s.rawValue, count(s), .library(s)) }
+                    part("Playlists")
+                    ForEach(lib.allPlaylists) { c in
+                        LySideRow(title: c.title, folio: nil, selected: router.sidebar == .collection(c)) { router.sidebar = .collection(c) }
+                            .contextMenu { CollectionMenu(c: c) }
+                            .dropDestination(for: String.self) { ids, _ in dropTracks(ids, on: c) }
+                    }
+                }.padding(.horizontal, 18).padding(.bottom, 12)
             }
-            Section("Library") {
-                ForEach(LibrarySection.allCases) { s in Label(s.rawValue, systemImage: s.icon).tag(SidebarItem.library(s)) }
-            }
-            Section("Playlists") {
-                ForEach(lib.allPlaylists) { c in
-                    Label { Text(c.title).lineLimit(1) } icon: { CollectionArt(c: c, size: 20, radius: 4) }
-                        .tag(SidebarItem.collection(c))
-                        .contextMenu { CollectionMenu(c: c) }
-                        .dropDestination(for: String.self) { ids, _ in dropTracks(ids, on: c) }
-                }
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
+            Rectangle().fill(LP.edge).frame(height: 1)
             HStack {
                 Menu {
                     Button { router.newPlaylistTracks = [] } label: { Label("New Playlist", systemImage: "music.note.list") }
                     Button { router.smartEdit = SmartEdit() } label: { Label("New Smart Playlist", systemImage: "gearshape.2") }
-                } label: { Label("New Playlist", systemImage: "plus") } primaryAction: { router.newPlaylistTracks = [] }
-                .menuStyle(.borderlessButton).fixedSize()
+                } label: { Text("New playlist").font(LP.serif(15, .semibold).smallCaps()).tracking(1) } primaryAction: { router.newPlaylistTracks = [] }
+                .menuStyle(.borderlessButton).fixedSize().foregroundStyle(LP.accent)
                 Spacer()
                 SyncBadge()
-                SettingsLink { Image(systemName: "gearshape") }.buttonStyle(.borderless).help("Settings")
-            }.padding(.horizontal, 14).padding(.vertical, 10)
+                SettingsLink { LPIcon("gear", size: 18) }.buttonStyle(.borderless).help("Settings")
+            }.padding(.horizontal, 18).padding(.vertical, 10)
+        }.background(LP.sunk)
+    }
+    private func count(_ s: LibrarySection) -> Int? {
+        switch s {
+        case .playlists: lib.allPlaylists.count
+        case .artists: lib.artists.count
+        case .albums: lib.albums.count
+        case .songs: lib.favorites.count
+        case .downloaded: dl.tracks.count
+        case .recent: player.history.count
         }
     }
+    private func row(_ title: String, _ folio: Int?, _ item: SidebarItem) -> some View {
+        LySideRow(title: title, folio: folio, selected: router.sidebar == item) { router.sidebar = item }
+    }
+    private func part(_ t: String) -> some View { LPLabel(t).padding(.top, 22).padding(.bottom, 4) }
     private func dropTracks(_ ids: [String], on c: Collection) -> Bool {
         guard c.type == .local, lib.playlists[c.id]?.isSmart != true else { return false }
         let tracks = ids.compactMap { DragTrack.decode($0) }
@@ -239,17 +249,37 @@ struct Sidebar: View {
 }
 #endif
 
+/// Contents-page row: name, dotted leader, count.
+struct LySideRow: View {
+    let title: String; let folio: Int?; let selected: Bool; let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(title).font(LP.serif(17, selected ? .semibold : .regular)).foregroundStyle(selected ? LP.ink : LP.ink2).lineLimit(1)
+                if let folio {
+                    Rectangle().stroke(LP.ink3, style: .init(lineWidth: 2, dash: [1, 4])).frame(height: 1).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
+                    Text(folio.formatted()).font(LP.display(14, .bold)).monospacedDigit().foregroundStyle(selected ? LP.accent : LP.ink2)
+                } else { Spacer(minLength: 0) }
+            }
+            .frame(minHeight: 32).padding(.horizontal, 6).contentShape(Rectangle())
+            .background(selected ? LP.accent.opacity(0.10) : hover ? LP.accent.opacity(0.05) : .clear)
+            .overlay(alignment: .leading) { if selected { Rectangle().fill(LP.accent).frame(width: 2) } }
+        }.buttonStyle(.plain).onHover { hover = $0 }.accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 /// Sync status dot (green online, orange syncing/pending, red offline).
 struct SyncBadge: View {
     @Environment(Cloud.self) var cloud
     var body: some View {
         let (color, text): (Color, String) = switch cloud.status {
-        case .online: (cloud.pending > 0 ? .orange : .green, cloud.pending > 0 ? "Syncing \(cloud.pending) changes" : "Synced")
-        case .connecting: (.orange, "Connecting to server…")
-        case .offline(let e): (.red, "Server unreachable: \(e)")
-        case .off: (.gray, "No server configured")
+        case .online: (cloud.pending > 0 ? LP.warn : LP.ok, cloud.pending > 0 ? "Syncing \(cloud.pending) changes" : "Synced")
+        case .connecting: (LP.warn, "Connecting to server…")
+        case .offline(let e): (LP.bad, "Server unreachable: \(e)")
+        case .off: (LP.ink3, "No server configured")
         }
-        Circle().fill(color).frame(width: 7, height: 7).help(text).accessibilityLabel(text)
+        Rectangle().fill(color).frame(width: 8, height: 8).rotationEffect(.degrees(45)).help(text).accessibilityLabel(text)
     }
 }
 
@@ -312,7 +342,7 @@ enum DebugRoute {
             else if !arg.isEmpty { VideoHub.shared.play(YTVideo(id: arg, title: "", channel: "")) }
         case "smart": router.smartEdit = SmartEdit()
         case "artist": router.open(Collection(id: arg, title: "Artist", kind: "artist"))
-        case "album", "playlist", "collection": router.open(Collection(id: arg, title: ""))
+        case "album", "playlist", "collection": router.open(Collection(id: arg, title: arg == "favorites" ? "Favorite Songs" : ""))
         case "player": router.showFull = true
         case "lyrics": router.showFull = true; router.panel = .lyrics
         case "queue": router.showFull = true; router.panel = .queue

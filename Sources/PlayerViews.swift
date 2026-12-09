@@ -1,4 +1,5 @@
 import SwiftUI
+import Letterpress
 import AVKit
 #if os(iOS)
 import MediaPlayer
@@ -16,7 +17,7 @@ struct MiniPlayerBar: View {
         @Bindable var p = p
         HStack(spacing: 14) {
             HStack(spacing: 12) {
-                Button { router.showFull = true } label: { Art(url: p.current?.art, size: 50) }.buttonStyle(PressStyle()).help("Now Playing")
+                Button { router.showFull = true } label: { Art(url: p.current?.art, size: 50, key: p.current.map { $0.album ?? $0.id }) }.buttonStyle(PressStyle()).help("Now Playing")
                 VStack(alignment: .leading, spacing: 2) {
                     if let t = p.current { TrackLinks(t: t) }
                     status
@@ -43,8 +44,8 @@ struct MiniPlayerBar: View {
         }
         .buttonStyle(.plain).font(.title3)
         .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
+        .background(LP.surface)
+        .overlay(alignment: .top) { Rectangle().fill(LP.ink).frame(height: 1) }
     }
     @ViewBuilder private var status: some View {
         if p.loading { Text("Loading…").font(.caption2).foregroundStyle(.secondary) }
@@ -55,27 +56,30 @@ struct MiniPlayerBar: View {
 #endif
 
 #if os(iOS)
-/// Tab bar accessory on iPhone (iOS 26 style).
+/// Mini player on iPhone: a ruled bar above the tab bar with a hairline of progress.
 struct MiniPlayerAccessory: View {
     @Environment(Player.self) var p
     @Environment(Router.self) var router
-    @Environment(\.tabViewBottomAccessoryPlacement) var placement
     var body: some View {
-        HStack(spacing: 12) {
-            Art(url: p.current?.art, size: 34, radius: 6)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(p.current?.title ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
-                if placement != .inline {
-                    Text(p.loading ? "Loading…" : p.error ?? p.current?.artist ?? "").font(.caption).foregroundStyle(p.error != nil && p.error?.hasPrefix("via") == false ? .red : .secondary).lineLimit(1)
+        let d = max(p.duration ?? 1, 1)
+        VStack(spacing: 0) {
+            Rectangle().fill(LP.ink).frame(height: 1)
+            HStack(spacing: 12) {
+                Art(url: p.current?.art, size: 44, key: p.current.map { $0.album ?? $0.id })
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(p.current?.title ?? "").font(LP.display(17, .bold)).lineLimit(1)
+                    Text(p.loading ? "Loading…" : p.error ?? p.current?.artist ?? "").font(LP.serif(14)).foregroundStyle(p.error != nil && p.error?.hasPrefix("via") == false ? LP.bad : LP.ink2).lineLimit(1)
                 }
+                Spacer(minLength: 4)
+                PlayPauseButton(size: 22, filled: false)
+                Button { p.next() } label: { LPIcon("arrow-right", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("Next")
             }
-            Spacer(minLength: 4)
-            PlayPauseButton(size: 22, filled: false)
-            if placement != .inline { Button { p.next() } label: { Image(systemName: "forward.fill") }.font(.title3) }
+            .padding(.horizontal, 16).padding(.vertical, 6).background(LP.surface)
+            .overlay(alignment: .top) { GeometryReader { g in Rectangle().fill(LP.accent).frame(width: g.size.width * min(1, p.progress / d), height: 2) }.frame(height: 2).offset(y: -1) }
+            .contentShape(Rectangle())
+            .onTapGesture { router.showFull = true }
+            .accessibilityElement(children: .contain).accessibilityHint("Opens Now Playing")
         }
-        .padding(.horizontal, 14)
-        .contentShape(Rectangle())
-        .onTapGesture { router.showFull = true }
         .buttonStyle(.plain)
     }
 }
@@ -89,9 +93,9 @@ struct TrackLinks: View {
     var center = false
     var body: some View {
         VStack(alignment: center ? .center : .leading, spacing: 2) {
-            Button { if let a = t.albumLink { router.open(a) } } label: { Text(t.title).font(titleFont).lineLimit(1) }
+            Button { if let a = t.albumLink { router.open(a) } } label: { Text(t.title).font(titleFont == .body ? LP.display(17, .bold) : titleFont).lineLimit(1) }
                 .buttonStyle(.plain).disabled(t.albumLink == nil).help(t.album.map { "Go to \($0)" } ?? "")
-            Button { if let a = t.artistLink { router.open(a) } } label: { Text(t.artist).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+            Button { if let a = t.artistLink { router.open(a) } } label: { Text(t.artist).font(LP.serif(15)).foregroundStyle(LP.ink2).lineLimit(1) }
                 .buttonStyle(.plain).disabled(t.artistLink == nil).help("Go to artist")
         }
     }
@@ -108,8 +112,12 @@ struct PlayPauseButton: View {
             ZStack {
                 if p.loading { ProgressView().controlSize(size > 40 ? .large : .small) }
                 else {
-                    Image(systemName: filled ? (p.playing ? "pause.circle.fill" : "play.circle.fill") : (p.playing ? "pause.fill" : "play.fill"))
-                        .font(.system(size: size)).contentTransition(.symbolEffect(.replace))
+                    if filled {
+                        Image(systemName: p.playing ? "pause.fill" : "play.fill").font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(LP.accentInk)
+                            .frame(width: size + 4, height: size + 4).background(LP.accent).contentTransition(.symbolEffect(.replace))
+                    } else {
+                        Image(systemName: p.playing ? "pause.fill" : "play.fill").font(.system(size: size)).contentTransition(.symbolEffect(.replace))
+                    }
                 }
             }.frame(width: size + 4, height: size + 4)
         }
@@ -121,7 +129,7 @@ struct PlayPauseButton: View {
 struct ShuffleButton: View {
     @Environment(Player.self) var p
     var body: some View {
-        Button { p.shuffle.toggle() } label: { Image(systemName: "shuffle").foregroundStyle(p.shuffle ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)) }
+        Button { p.shuffle.toggle() } label: { Image(systemName: "shuffle").foregroundStyle(p.shuffle ? LP.accent : LP.ink2) }
             .help(p.shuffle ? "Shuffle on" : "Shuffle off").buttonStyle(.plain)
     }
 }
@@ -129,19 +137,19 @@ struct RepeatButton: View {
     @Environment(Player.self) var p
     var body: some View {
         Button { p.cycleRepeat() } label: {
-            Image(systemName: p.repeatMode == .one ? "repeat.1" : "repeat").foregroundStyle(p.repeatMode == .off ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+            Image(systemName: p.repeatMode == .one ? "repeat.1" : "repeat").foregroundStyle(p.repeatMode == .off ? LP.ink2 : LP.accent)
         }.help("Repeat: \(p.repeatMode.rawValue)").buttonStyle(.plain)
     }
 }
 struct AutoplayButton: View {
     @Environment(Player.self) var p
     var body: some View {
-        Button { p.autoplay.toggle() } label: { Image(systemName: "infinity").foregroundStyle(p.autoplay ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)) }
+        Button { p.autoplay.toggle() } label: { Image(systemName: "infinity").foregroundStyle(p.autoplay ? LP.accent : LP.ink2) }
             .help(p.autoplay ? "Autoplay on: keeps playing similar songs" : "Autoplay off").buttonStyle(.plain)
     }
 }
 
-/// Apple Music style scrubber: thin bar that thickens while dragging; elapsed / remaining below.
+/// Measure-rule scrubber: a ruled line with ticks and a diamond at the playhead; drag anywhere on it to seek.
 struct SeekBar: View {
     @Environment(Player.self) var p
     var compact = false
@@ -150,29 +158,37 @@ struct SeekBar: View {
         let d = max(p.duration ?? 1, 1)
         let v = min(drag ?? p.progress, d)
         let bar = GeometryReader { g in
+            let x = g.size.width * v / d
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.18))
-                Capsule().fill(drag == nil ? Color.white.opacity(0.75) : .white).frame(width: max(0, g.size.width * v / d))
+                Rectangle().fill(LP.ink3).frame(height: 1)
+                Rectangle().fill(LP.accent).frame(width: max(0, x), height: 2)
+                if !compact { Canvas { ctx, size in
+                    var t = Path(); var i: CGFloat = 0
+                    while i <= size.width { t.move(to: .init(x: i, y: size.height - 5)); t.addLine(to: .init(x: i, y: size.height)); i += size.width / 40 }
+                    ctx.stroke(t, with: .color(LP.ink3), lineWidth: 1)
+                }.frame(height: 14).offset(y: 9).allowsHitTesting(false) }
+                Rectangle().fill(LP.accent).frame(width: drag == nil ? 9 : 13, height: drag == nil ? 9 : 13).rotationEffect(.degrees(45)).offset(x: x - (drag == nil ? 4.5 : 6.5))
             }
-            .frame(height: drag == nil ? (compact ? 4 : 6) : (compact ? 7 : 11))
-            .frame(maxHeight: .infinity)
+            .frame(maxHeight: .infinity, alignment: .center)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { drag = max(0, min(d, Double($0.location.x / g.size.width) * d)) }
                 .onEnded { _ in if let x = drag { p.seek(x) }; drag = nil })
-            .animation(.spring(duration: 0.25), value: drag == nil)
+            .animation(LP.ease, value: drag == nil)
         }
-        .frame(height: 18)
+        .frame(height: 28)
+        .accessibilityElement().accessibilityLabel("Playback position").accessibilityValue("\(v.mmss) of \(d.mmss)")
+        .accessibilityAdjustableAction { dir in p.seek(max(0, min(d, p.progress + (dir == .increment ? 10 : -10)))) }
         if compact {
             HStack(spacing: 8) {
                 Text(v.mmss).frame(width: 42, alignment: .trailing)
                 bar
                 Text("-" + (d - v).mmss).frame(width: 42, alignment: .leading)
-            }.font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            }.font(LP.display(13)).monospacedDigit().foregroundStyle(LP.ink2)
         } else {
-            VStack(spacing: 4) {
+            VStack(spacing: 2) {
                 bar
-                HStack { Text(v.mmss); Spacer(); Text("-" + (d - v).mmss) }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                HStack { Text(v.mmss); Spacer(); Text("-" + (d - v).mmss) }.font(LP.display(14)).monospacedDigit().foregroundStyle(LP.ink2)
             }
         }
     }
@@ -196,11 +212,11 @@ struct VolumeControl: View {
 #if os(iOS)
 /// The system volume slider (hardware volume, AirPlay aware).
 struct SystemVolume: UIViewRepresentable {
-    func makeUIView(context: Context) -> MPVolumeView { let v = MPVolumeView(); v.showsVolumeSlider = true; v.tintColor = .white; return v }
+    func makeUIView(context: Context) -> MPVolumeView { let v = MPVolumeView(); v.showsVolumeSlider = true; v.tintColor = UIColor(LP.ink); return v }
     func updateUIView(_: MPVolumeView, context: Context) {}
 }
 struct RoutePicker: UIViewRepresentable {
-    func makeUIView(context: Context) -> AVRoutePickerView { let v = AVRoutePickerView(); v.tintColor = .white; v.prioritizesVideoDevices = false; return v }
+    func makeUIView(context: Context) -> AVRoutePickerView { let v = AVRoutePickerView(); v.tintColor = UIColor(LP.ink); v.prioritizesVideoDevices = false; return v }
     func updateUIView(_: AVRoutePickerView, context: Context) {}
 }
 #else
@@ -218,8 +234,8 @@ struct SleepTimerMenu: View {
             ForEach([5, 15, 30, 45, 60, 90], id: \.self) { m in Button("\(m) minutes") { p.setSleep(minutes: m) } }
             Button("End of Current Song") { p.setSleepEndOfTrack() }
         } label: {
-            Image(systemName: p.sleepAt != nil || p.sleepEndOfTrack ? "moon.zzz.fill" : "moon.zzz")
-                .foregroundStyle(p.sleepAt != nil || p.sleepEndOfTrack ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            LPIcon("moon", size: 24).frame(width: 44, height: 44)
+                .foregroundStyle(p.sleepAt != nil || p.sleepEndOfTrack ? LP.accent : LP.ink)
         }
         .menuIndicator(.hidden).fixedSize().help("Sleep Timer")
     }
@@ -231,7 +247,6 @@ struct FullPlayer: View {
     @Environment(Player.self) var p
     @Environment(Router.self) var router
     @Environment(Library.self) var lib
-    @State private var bg: Color = .black
     @State private var dragY: CGFloat = 0
 
     var body: some View {
@@ -270,8 +285,8 @@ struct FullPlayer: View {
             .buttonStyle(.plain)
             #else
             VStack(spacing: 18) {
-                Capsule().fill(.white.opacity(0.4)).frame(width: 40, height: 5).padding(.top, 8)
-                    .onTapGesture { router.showFull = false }
+                Rectangle().fill(LP.ink3).frame(width: 40, height: 3).padding(.top, 8).frame(minHeight: 24)
+                    .contentShape(Rectangle()).onTapGesture { router.showFull = false }
                 switch router.panel {
                 case .art: Spacer(minLength: 0); artwork(maxSide: 360); Spacer(minLength: 0)
                 case .lyrics: compactHeader; LyricsView()
@@ -283,18 +298,18 @@ struct FullPlayer: View {
                 VolumeControl().padding(.horizontal, 4)
                 HStack {
                     Button { withAnimation(.spring) { router.panel = router.panel == .lyrics ? .art : .lyrics } } label: {
-                        Image(systemName: router.panel == .lyrics ? "quote.bubble.fill" : "quote.bubble")
-                    }
+                        LPIcon("quote", size: 24).frame(width: 44, height: 44).foregroundStyle(router.panel == .lyrics ? LP.accent : LP.ink)
+                    }.accessibilityLabel("Lyrics")
                     Spacer()
                     RoutePicker().frame(width: 44, height: 44)
                     Spacer()
                     SleepTimerMenu()
                     Spacer()
                     Button { withAnimation(.spring) { router.panel = router.panel == .queue ? .art : .queue } } label: {
-                        Image(systemName: router.panel == .queue ? "list.bullet.circle.fill" : "list.bullet")
-                    }
+                        LPIcon("list", size: 24).frame(width: 44, height: 44).foregroundStyle(router.panel == .queue ? LP.accent : LP.ink)
+                    }.accessibilityLabel("Up next")
                 }
-                .font(.title2).foregroundStyle(.white.opacity(0.85)).padding(.horizontal, 24).padding(.bottom, 6)
+                .font(.title2).foregroundStyle(LP.ink).padding(.horizontal, 24).padding(.bottom, 6)
             }
             .padding(.horizontal, 26)
             .buttonStyle(.plain)
@@ -303,28 +318,20 @@ struct FullPlayer: View {
                 .onEnded { v in if v.translation.height > 140 || v.predictedEndTranslation.height > 400 { router.showFull = false }; withAnimation(.spring) { dragY = 0 } })
             #endif
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(LP.ink)
         #if os(iOS)
-        .presentationBackground(.black)
+        .presentationBackground(LP.paper)
         #endif
-        .task(id: p.current?.art) { if let a = p.current?.art, let c = await ImageStore.shared.color(a) { withAnimation(.easeInOut(duration: 0.6)) { bg = c } } }
     }
 
-    private var background: some View {
-        ZStack {
-            Color.black
-            LinearGradient(colors: [bg.opacity(0.95), bg.opacity(0.55), .black], startPoint: .top, endPoint: .bottom)
-            Art(url: p.current?.art, size: nil, radius: 0, square: false).scaleEffect(1.4).blur(radius: 90).opacity(0.5)
-            Color.black.opacity(0.25)
-        }.ignoresSafeArea()
-    }
+    private var background: some View { LP.paper.overlay { LPGrain() }.ignoresSafeArea() }
 
     private func artwork(maxSide: CGFloat) -> some View {
-        Art(url: p.current?.art, size: nil, radius: 14)
+        Art(url: p.current?.art, size: nil, radius: 0, key: p.current.map { $0.album ?? $0.id })
             .frame(maxWidth: maxSide, maxHeight: maxSide)
-            .scaleEffect(p.playing || p.loading ? 1 : 0.82)
-            .shadow(color: .black.opacity(p.playing ? 0.55 : 0.3), radius: p.playing ? 30 : 14, y: 14)
-            .animation(.spring(duration: 0.5, bounce: 0.3), value: p.playing)
+            .padding(10).lpCropMarks()
+            .scaleEffect(p.playing || p.loading ? 1 : 0.94)
+            .animation(LP.ease, value: p.playing)
             .contextMenu { if let t = p.current { TrackMenu(t: t) } }
             #if os(iOS)
             .gesture(DragGesture(minimumDistance: 30).onEnded { v in
@@ -335,13 +342,13 @@ struct FullPlayer: View {
 
     private var titleRow: some View {
         HStack(alignment: .center, spacing: 12) {
-            if let t = p.current { TrackLinks(t: t, titleFont: .title2.bold()) }
+            if let t = p.current { TrackLinks(t: t, titleFont: LP.display(30, .bold)) }
             Spacer()
             if let t = p.current {
-                Button { lib.toggleLike(t) } label: { Image(systemName: lib.isLiked(t) ? "heart.fill" : "heart").font(.title2) }
-                    .foregroundStyle(lib.isLiked(t) ? AnyShapeStyle(.tint) : AnyShapeStyle(.white.opacity(0.85)))
+                Button { lib.toggleLike(t) } label: { Group { if lib.isLiked(t) { Image(systemName: "heart.fill").font(.system(size: 22)) } else { LPIcon("heart", size: 24) } }.frame(width: 44, height: 44) }.accessibilityLabel(lib.isLiked(t) ? "Unlove" : "Love")
+                    .foregroundStyle(lib.isLiked(t) ? LP.accent : LP.ink)
                     .sensoryFeedback(.success, trigger: lib.isLiked(t))
-                Menu { TrackMenu(t: t) } label: { Image(systemName: "ellipsis.circle.fill").font(.title2).foregroundStyle(.white.opacity(0.85)) }
+                Menu { TrackMenu(t: t) } label: { LPIcon("more", size: 24).frame(width: 44, height: 44).foregroundStyle(LP.ink) }
                     .menuIndicator(.hidden).fixedSize()
             }
         }
@@ -350,12 +357,12 @@ struct FullPlayer: View {
     #if os(iOS)
     private var compactHeader: some View {
         HStack(spacing: 12) {
-            Art(url: p.current?.art, size: 58, radius: 8)
-            if let t = p.current { TrackLinks(t: t, titleFont: .headline) }
+            Art(url: p.current?.art, size: 58, radius: 0, key: p.current.map { $0.album ?? $0.id })
+            if let t = p.current { TrackLinks(t: t, titleFont: LP.display(19, .bold)) }
             Spacer()
             if let t = p.current {
                 Button { lib.toggleLike(t) } label: { Image(systemName: lib.isLiked(t) ? "heart.fill" : "heart").font(.title3) }
-                    .foregroundStyle(lib.isLiked(t) ? AnyShapeStyle(.tint) : AnyShapeStyle(.white.opacity(0.85)))
+                    .foregroundStyle(lib.isLiked(t) ? LP.accent : LP.ink)
             }
         }
     }
@@ -364,11 +371,11 @@ struct FullPlayer: View {
     private var controls: some View {
         HStack {
             Spacer()
-            Button { p.prev() } label: { Image(systemName: "backward.fill").font(.system(size: 30)) }
+            Button { p.prev() } label: { LPIcon("arrow-left", size: 30).frame(width: 52, height: 52) }.accessibilityLabel("Previous")
             Spacer()
-            PlayPauseButton(size: 64)
+            PlayPauseButton(size: 68)
             Spacer()
-            Button { p.next() } label: { Image(systemName: "forward.fill").font(.system(size: 30)) }
+            Button { p.next() } label: { LPIcon("arrow-right", size: 30).frame(width: 52, height: 52) }.accessibilityLabel("Next")
             Spacer()
         }
         .overlay(alignment: .leading) {
@@ -402,21 +409,18 @@ struct LyricsView: View {
                         VStack(alignment: .leading, spacing: 22) {
                             ForEach(lyrics.lines) { l in
                                 Text(l.text.isEmpty ? "♪" : l.text)
-                                    .font(.system(size: lyrics.synced ? 28 : 22, weight: .bold))
-                                    .foregroundStyle(.white.opacity(!lyrics.synced || l.id == active ? 1 : 0.35))
-                                    .blur(radius: lyrics.synced && active != nil && abs(l.id - (active ?? 0)) > 2 ? 0.6 : 0)
-                                    .scaleEffect(l.id == active ? 1.02 : 1, anchor: .leading)
-                                    .animation(.easeOut(duration: 0.3), value: active)
+                                    .font(l.id == active ? LP.display(lyrics.synced ? 30 : 22, .bold).italic() : LP.display(lyrics.synced ? 26 : 22, .regular))
+                                    .foregroundStyle(!lyrics.synced ? LP.ink : l.id == active ? LP.accent : (active.map { l.id < $0 } ?? false) ? LP.ink3 : LP.ink2)
+                                    .animation(LP.ease, value: active)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(Rectangle())
                                     .onTapGesture { if let t = l.time { p.seek(t) } }
                                     .id(l.id)
                             }
-                            Text("Lyrics from LRCLIB").font(.caption).foregroundStyle(.secondary).padding(.top, 20)
+                            Text("Lyrics from LRCLIB").font(LP.serif(13).italic()).foregroundStyle(LP.ink3).padding(.top, 20)
                         }.padding(.vertical, 120).padding(.horizontal, 24)
                     }
                     .onChange(of: active) { if let a = active { withAnimation(.easeInOut(duration: 0.5)) { proxy.scrollTo(a, anchor: UnitPoint(x: 0, y: 0.35)) } } }
-                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12), .init(color: .black, location: 0.85), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
                 }
             }
         }
@@ -456,14 +460,14 @@ struct QueuePanel: View {
                 HStack {
                     Text("Up Next")
                     Spacer()
-                    if !p.upcoming.isEmpty { Button("Clear") { p.clearUpcoming() }.buttonStyle(.borderless).foregroundStyle(.tint) }
+                    if !p.upcoming.isEmpty { Button("Clear") { p.clearUpcoming() }.buttonStyle(.borderless).foregroundStyle(LP.accent) }
                 }
             } footer: {
                 if p.upcoming.isEmpty { Text(p.autoplay ? "Autoplay will keep the music going with similar songs." : "Nothing queued.").foregroundStyle(.secondary) }
             }
         }
-        .listStyle(.plain).scrollContentBackground(.hidden)
-        .overlay { if p.current == nil { ContentUnavailableView("Queue is Empty", systemImage: "list.bullet") } }
+        .listStyle(.plain).scrollContentBackground(.hidden).listRowSeparatorTint(LP.line)
+        .overlay { if p.current == nil { ContentUnavailableView("Queue is empty", systemImage: "list.bullet") } }
     }
 }
 
@@ -472,14 +476,14 @@ struct QueueRow: View {
     @Environment(Player.self) var p
     var body: some View {
         HStack(spacing: 12) {
-            Art(url: t.art, size: 40)
-                .overlay { if now { Color.black.opacity(0.45).overlay { NowPlayingBars(playing: p.playing) }.clipShape(RoundedRectangle(cornerRadius: 4)) } }
+            Art(url: t.art, size: 40, key: t.album ?? t.id)
+                .overlay { if now { LP.paper.opacity(0.72).overlay { NowPlayingBars(playing: p.playing) } } }
             VStack(alignment: .leading, spacing: 2) {
-                Text(t.title).lineLimit(1).foregroundStyle(now ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                Text(t.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(t.title).font(LP.serif(17, now ? .semibold : .regular)).lineLimit(1).foregroundStyle(now ? LP.accent : LP.ink)
+                Text(t.artist).font(LP.serif(14)).foregroundStyle(LP.ink2).lineLimit(1)
             }
             Spacer()
-            if let d = t.duration { Text(d.mmss).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+            if let d = t.duration { Text(d.mmss).font(LP.display(14)).monospacedDigit().foregroundStyle(LP.ink2) }
         }
         .listRowBackground(Color.clear)
     }
@@ -526,7 +530,7 @@ struct VersionPicker: View {
                 else if let err { ContentUnavailableView("Couldn't search YouTube", systemImage: "exclamationmark.triangle", description: Text(err)) }
             }
             .navigationTitle("Choose Version")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Text("Done").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lpFlat() }
             .task {
                 defer { loading = false }
                 guard let p = PluginManager.shared.audio, p.has("candidates"), let arg = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(t)) else {

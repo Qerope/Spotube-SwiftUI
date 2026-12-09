@@ -1,4 +1,5 @@
 import SwiftUI
+import Letterpress
 import AVKit
 
 /// The Videos tab: your subscriptions' newest uploads, search, history; channel pages; the player.
@@ -17,19 +18,23 @@ struct VideosView: View {
 
     var body: some View {
         content
-            .navigationTitle("Videos")
+            .navigationTitle("").lpChrome().background(LP.paper)
+            #if os(macOS)
             .searchable(text: $query, prompt: "Search YouTube")
             .onSubmit(of: .search) { Task { await search() } }
+            #endif
             .onChange(of: query) { if query.isEmpty { results = []; channels = []; more = nil; searchError = nil } }
-            .navigationDestination(for: YTChannel.self) { ChannelView(channel: $0) }
+            .navigationDestination(for: YTChannel.self) { ChannelView(channel: $0).lpPush() }
+            #if os(macOS)
             .toolbar {
-                ToolbarItem { Button { showSubs = true } label: { Image(systemName: "person.2") }.help("Subscriptions") }
+                ToolbarItem { Button { showSubs = true } label: { LPIcon("users", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }.help("Subscriptions") }
                 ToolbarItem {
                     Button { showSignIn = true } label: {
-                        if auth.signedIn, let p = auth.photo { Art(url: p, size: 26, radius: 13) } else { Image(systemName: "person.crop.circle") }
+                        if auth.signedIn, let p = auth.photo { Art(url: p, size: 26, radius: 13) } else { LPIcon("user", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }
                     }.help("Google account")
                 }
             }
+            #endif
             .sheet(isPresented: $showSubs) { SubscriptionsSheet() }
             .sheet(isPresented: $showSignIn) { GoogleSignInSheet() }
             .onChange(of: auth.signedIn) { hub.clearAccount(); pane = 0 }
@@ -41,15 +46,28 @@ struct VideosView: View {
     }
 
     @ViewBuilder var content: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            LPPageHead(kicker: "Watch", title: "Videos") {
+                #if os(iOS)
+                Button { showSubs = true } label: { LPIcon("users", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("Subscriptions")
+                Button { showSignIn = true } label: {
+                    if auth.signedIn, let p = auth.photo { Art(url: p, size: 26, radius: 13).frame(width: 44, height: 44) } else { LPIcon("user", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                }.accessibilityLabel("Google account")
+                #endif
+            }.padding(.horizontal, Theme.gutter)
+            #if os(iOS)
+            LPFilterField(prompt: "Search YouTube", text: $query).onSubmit { Task { await search() } }.padding(.horizontal, Theme.gutter)
+            #endif
+            feedContent
+        }
+    }
+
+    @ViewBuilder var feedContent: some View {
         if !query.isEmpty, searching || !results.isEmpty || !channels.isEmpty || searchError != nil {
             VideoList(videos: results, channels: channels, more: more, error: searchError) { await search(next: true) }
         } else {
             VStack(spacing: 0) {
-                Picker("", selection: $pane) {
-                    if auth.signedIn { Text("Home").tag(0) }
-                    Text("Subscriptions").tag(1); Text("History").tag(2)
-                }
-                .pickerStyle(.segmented).labelsHidden().padding(.horizontal).padding(.bottom, 6)
+                LPChoiceChips(options: (auth.signedIn ? [(0, "Home")] : []) + [(1, "Subscriptions"), (2, "History")], selection: $pane).padding(.bottom, 6)
                 if auth.signedIn {
                     let id = ["FEwhat_to_watch", "FEsubscriptions", "FEhistory"][min(max(pane, 0), 2)]
                     VideoList(videos: hub.account[id] ?? [], more: hub.hasMore(id) ? "more" : nil,
@@ -130,18 +148,18 @@ struct VideoCard: View {
                 Color.clear
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .overlay { Thumbnail(url: video.thumb) }
-                    .clipShape(.rect(cornerRadius: 12, style: .continuous))
+                    .overlay(Rectangle().stroke(LP.ink.opacity(0.28), lineWidth: 1))
                     .overlay(alignment: .bottomTrailing) {
                         if let d = video.duration {
-                            Text(d).font(.caption2.weight(.semibold).monospacedDigit()).padding(.horizontal, 5).padding(.vertical, 2)
-                                .background(.black.opacity(0.75), in: .rect(cornerRadius: 4)).padding(6)
+                            Text(d).font(LP.display(13, .bold)).monospacedDigit().foregroundStyle(LP.accentInk).padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(LP.ink).padding(6)
                         }
                     }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(hub.title(video)).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(hub.title(video)).font(LP.display(18, .bold)).lineLimit(2).multilineTextAlignment(.leading)
                     Text([video.channel, video.meta ?? video.published.map { $0.formatted(.relative(presentation: .named)) }]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        .font(LP.serif(14)).foregroundStyle(LP.ink2).lineLimit(1)
                 }
             }
             .contentShape(.rect)
@@ -163,7 +181,7 @@ struct Thumbnail: View {
     let url: String
     @State private var img: PlatformImage?
     var body: some View {
-        Color(white: 0.1)
+        LPPrintArt(key: url)
             .overlay { if let img { Image(platformImage: img).resizable().scaledToFill().transition(.opacity) } }
             .clipped()
             .task(id: url) {
@@ -180,7 +198,7 @@ struct ChannelChip: View {
         NavigationLink(value: channel) {
             VStack(spacing: 6) {
                 Art(url: channel.avatar, size: 64, radius: 32)
-                Text(channel.name).font(.caption).lineLimit(1).frame(width: 80)
+                Text(channel.name).font(LP.serif(14)).lineLimit(1).frame(width: 80)
             }
         }
         .buttonStyle(.plain)
@@ -199,20 +217,21 @@ struct ChannelView: View {
     var body: some View {
         let c = info ?? channel
         ScrollView {
-            VStack(spacing: 10) {
-                Art(url: c.avatar, size: 96, radius: 48)
-                Text(c.name).font(.title2.bold())
-                Button(hub.isSubscribed(c.id) ? "Subscribed" : "Subscribe") { hub.toggleSubscription(c) }
-                    .buttonStyle(CapsuleButton())
+            VStack(alignment: .leading, spacing: 14) {
+                LPPageHead(kicker: "Channel", title: c.name)
+                HStack(spacing: 14) {
+                    Art(url: c.avatar, size: 64, radius: 32)
+                    Button(hub.isSubscribed(c.id) ? "Subscribed" : "Subscribe") { hub.toggleSubscription(c) }
+                        .buttonStyle(hub.isSubscribed(c.id) ? .lp : .lpPrimary)
+                    Spacer()
+                }
             }
-            .padding(.top)
+            .padding(.horizontal, Theme.gutter)
             VideoList(videos: videos, more: more, loading: loading && videos.isEmpty, error: error) { await load(next: true) }
                 .scrollDisabled(true)
         }
         .navigationTitle(c.name)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
+        .scrollContentBackground(.hidden).background(LP.paper)
         .task { if videos.isEmpty { await load() } }
     }
 
@@ -248,7 +267,7 @@ private struct SubscriptionsSheet: View {
                 }
             }
             .navigationTitle("Subscriptions")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Text("Done").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lpFlat() }
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 480)
@@ -269,7 +288,7 @@ private struct GoogleSignInSheet: View {
                     Art(url: auth.photo, size: 72, radius: 36)
                     Text(auth.name ?? "Signed in").font(.title3.bold())
                     Text("Videos shows your YouTube home, subscriptions and history.").foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    Button("Sign Out", role: .destructive) { auth.signOut() }.buttonStyle(CapsuleButton())
+                    Button("Sign Out", role: .destructive) { auth.signOut() }.buttonStyle(.lp)
                 case .waiting(let code, let url):
                     Text("Go to").foregroundStyle(.secondary)
                     Button(url.replacingOccurrences(of: "https://", with: "")) { if let u = URL(string: url) { openURL(u) } }.font(.title3.weight(.semibold))
@@ -283,7 +302,7 @@ private struct GoogleSignInSheet: View {
                     Text("Sign in to YouTube").font(.title3.bold())
                     Text("Your home feed, subscriptions and watch history. You approve the sign-in on Google's own page with a short code, so your password never goes through Lyd.")
                         .foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    Button("Get a Code") { auth.signIn() }.buttonStyle(CapsuleButton())
+                    Button("Get a Code") { auth.signIn() }.buttonStyle(.lp)
                 }
                 if let e = auth.error { Text(e).font(.callout).foregroundStyle(.red).multilineTextAlignment(.center) }
             }
@@ -293,7 +312,7 @@ private struct GoogleSignInSheet: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Text("Done").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lpFlat() }
             .onChange(of: auth.signedIn) { if auth.signedIn { dismiss() } }
         }
         #if os(macOS)
@@ -374,7 +393,7 @@ struct VideoPlayerScreen: View {
                     Spacer()
                     if !c.id.isEmpty {
                         Button(hub.isSubscribed(c.id) ? "Subscribed" : "Subscribe") { hub.toggleSubscription(hub.subs[c.id] ?? c) }
-                            .buttonStyle(CapsuleButton())
+                            .buttonStyle(.lp)
                     }
                     ShareLink(item: URL(string: "https://youtu.be/\(v.id)")!) { Image(systemName: "square.and.arrow.up") }
                 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import Letterpress
 
 // MARK: - Model
 
@@ -227,14 +228,14 @@ struct SmartPlaylistEditor: View {
                     Text("\(n) song\(n == 1 ? "" : "s") match right now. The playlist updates itself as you listen.")
                 }
             }
-            .formStyle(.grouped)
+            .formStyle(.grouped).scrollContentBackground(.hidden).background(LP.paper).font(LP.serif(17)).tint(LP.accent)
             .navigationTitle(edit.playlist == nil ? "New Smart Playlist" : "Edit Smart Playlist")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button(edit.playlist == nil ? "Create" : "Save") { save() }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }
+                ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Text("Cancel").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lpFlat()
+                ToolbarItem(placement: .confirmationAction) { Button { save() } label: { Text(edit.playlist == nil ? "Create" : "Save").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }.lpFlat()
             }
         }
         #if os(macOS)
