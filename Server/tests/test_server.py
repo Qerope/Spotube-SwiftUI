@@ -73,4 +73,22 @@ for i, (tid, vid, n) in enumerate([("t1", "aaaaaaaaaaa", 3), ("t2", "bbbbbbbbbbb
 (main.CACHE / "aaaaaaaaaaa.m4a").write_bytes(b"x")
 main.db.q("INSERT INTO audio_log(video_id,device_id,at,cache_hit,ms,error) VALUES('ccccccccccc','d',?,0,0,'refused')", (main.now(),))
 assert main.top_uncached(10) == ["bbbbbbbbbbb"], main.top_uncached(10)
+# where songs came from: a cache hit, a live fetch (logged once, at its first stream), a failure; old rows without a source
+import asyncio
+(main.CACHE / "ddddddddddd.m4a").write_bytes(b"x" * 20)
+async def fake_dl(vid):
+    (main.CACHE / f"{vid}.m4a").write_bytes(b"y" * 20); main.fetched_by[vid] = "live"; return main.CACHE / f"{vid}.m4a"
+real_dl, main._download = main._download, fake_dl
+A = H("A" * 43)
+assert c.get("/v1/audio/ddddddddddd?d=t", headers=A).status_code == 200
+assert c.post("/v1/audio/eeeeeeeeeee/prefetch?wait=1&d=t", headers=A).json()["ready"]
+assert c.get("/v1/audio/eeeeeeeeeee?d=t", headers=A).status_code == 200
+assert c.get("/v1/audio/eeeeeeeeeee?d=t", headers=A).status_code == 200
+main._download = real_dl
+src = [r["source"] for r in main.db.q("SELECT source FROM audio_log WHERE device_id='t' ORDER BY id")]
+assert src == ["cache", "live", "cache"], src
+today = main.dashboard_data()["sources"][0]
+assert today["cache"] >= 2 and today["live"] >= 1 and today["failed"] >= 1, today
+assert "Where songs came from" in c.get("/dashboard", headers={"x-pyd-user": "me"}).text
+
 print("PASS")

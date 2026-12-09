@@ -138,6 +138,10 @@ class _Tx:
 db = DB(DBDIR / "spotube.db")
 if "helper" not in [r["name"] for r in db.q("PRAGMA table_info(devices)")]:
     db.q("ALTER TABLE devices ADD COLUMN helper INTEGER DEFAULT 0")
+if "source" not in [r["name"] for r in db.q("PRAGMA table_info(audio_log)")]:
+    db.q("ALTER TABLE audio_log ADD COLUMN source TEXT")   # cache, live (server yt-dlp), helper (a Mac), failed
+# video id -> "live" or "helper" until its first stream is logged (the app prefetches, then streams)
+fetched_by: dict[str, str] = {}
 
 
 def upsert_track(c, t: dict):
@@ -560,6 +564,7 @@ async def _download(vid: str) -> Path:
     dst, tmp = CACHE / f"{vid}.m4a", CACHE / f"{vid}.dl.m4a"
     if time.time() < yt["blocked_until"] and await via_helper(vid):
         yt["helper"] += 1
+        fetched_by[vid] = "helper"
         return dst
     proxy = await asyncio.to_thread(pick_proxy)
     extra = (["--proxy", proxy] if proxy else []) + (["--cookies", str(COOKIES)] if COOKIES.exists() else [])
@@ -582,11 +587,13 @@ async def _download(vid: str) -> Path:
             yt["blocked_until"] = time.time() + BLOCK_SECONDS
         if dst.exists() or await via_helper(vid):
             yt["helper"] += 1
+            fetched_by[vid] = "helper"
             return dst
         yt["failed"] += 1
         raise HTTPException(502, detail + ("" if helpers_online() else " (no Mac helper online)"))
     tmp.replace(dst)
     index(vid, dst)
+    fetched_by[vid] = "live"
     yt["server"] += 1
     yt["last_ok"] = now()
     yt["blocked_until"] = 0
@@ -629,6 +636,7 @@ async def warm_loop():
                 for vid in top_uncached(10):
                     try:
                         await ensure(vid)
+                        fetched_by.pop(vid, None)   # cached ahead of time: its first stream is a cache hit
                         log.info("warmed %s", vid)
                     except Exception as e:  # noqa
                         # a refusal (often YouTube's bot check) ends this run: more requests now would only
@@ -719,13 +727,13 @@ async def audio(vid: str, request: Request, d: str = ""):
     try:
         path, hit = await ensure(vid)
     except HTTPException as e:
-        db.q("INSERT INTO audio_log(video_id,device_id,at,cache_hit,ms,error) VALUES(?,?,?,?,?,?)",
+        db.q("INSERT INTO audio_log(video_id,device_id,at,cache_hit,ms,error,source) VALUES(?,?,?,?,?,?,'failed')",
              (vid, d, now(), 0, int((time.time() - t0) * 1000), str(e.detail)))
         raise
     if first:
         db.q("UPDATE cache_files SET last_access=?, hits=hits+1 WHERE video_id=?", (now(), vid))
-        db.q("INSERT INTO audio_log(video_id,device_id,at,cache_hit,ms) VALUES(?,?,?,?,?)",
-             (vid, d, now(), int(hit), int((time.time() - t0) * 1000)))
+        db.q("INSERT INTO audio_log(video_id,device_id,at,cache_hit,ms,source) VALUES(?,?,?,?,?,?)",
+             (vid, d, now(), int(hit), int((time.time() - t0) * 1000), fetched_by.pop(vid, "cache")))
     if ACCEL:
         return Response(headers={"X-Accel-Redirect": f"{ACCEL}{vid}.m4a", "Content-Type": "audio/mp4",
                                  "Cache-Control": "private, max-age=86400"})
@@ -743,7 +751,7 @@ async def prefetch(vid: str, bg: BackgroundTasks, wait: bool = False, d: str = "
         try:
             path, hit = await ensure(vid)
         except HTTPException as e:
-            db.q("INSERT INTO audio_log(video_id,device_id,at,cache_hit,ms,error) VALUES(?,?,?,?,?,?)",
+            db.q("INSERT INTO audio_log(video_id,device_id,at,cache_hit,ms,error,source) VALUES(?,?,?,?,?,?,'failed')",
                  (vid, d, now(), 0, int((time.time() - t0) * 1000), str(e.detail)))
             raise
         return {"ready": True, "bytes": path.stat().st_size, "cached": hit}
@@ -811,6 +819,10 @@ def dashboard_data() -> dict:
         "cache": c, "disk": {"total": disk.total, "used": disk.used, "free": disk.free},
         "devices": devs,
         "audio24": {"requests": a["n"], "hits": a["hits"] or 0, "avgMs": int(a["ms"] or 0), "errors": a["errs"] or 0},
+        "sources": [dict(r) for r in db.q("""SELECT date(at / 1000, 'unixepoch', 'localtime') day,
+            sum(src = 'cache') cache, sum(src = 'live') live, sum(src = 'helper') helper, sum(src = 'failed') failed
+            FROM (SELECT at, coalesce(source, CASE WHEN error IS NOT NULL THEN 'failed' WHEN cache_hit THEN 'cache' ELSE 'live' END) src
+                  FROM audio_log WHERE at > ?) GROUP BY day ORDER BY day DESC""", (now() - 14 * 86_400_000,))],
         "audioLog": [dict(r) for r in db.q("""SELECT l.video_id, l.at, l.cache_hit, l.ms, l.error, coalesce(d.name, l.device_id) dev
             FROM audio_log l LEFT JOIN devices d ON d.id=l.device_id ORDER BY l.id DESC LIMIT 25""")],
         "plays": {"day": db.one("SELECT count(*) n FROM plays WHERE started_at>?", (day,))["n"],
@@ -895,6 +907,8 @@ def dashboard(request: Request):
     cache_rows = rows(d["cached"], lambda r: f"""<tr><td>{_e(r["title"] or "Unknown song")}<div class=muted>{_e(r["artist"] or "")}
         <a class=muted href='https://youtu.be/{_e(r["video_id"])}'>{_e(r["video_id"])}</a></div></td>
         <td class='muted r'>{_gb(r["bytes"])}</td><td class='muted r'>{r["hits"]} plays</td><td class='muted r'>{_ago(r["last_access"])}</td></tr>""")
+    src_rows = rows(d["sources"], lambda r: f"""<tr><td class=muted>{_e(r["day"])}</td><td class=r>{r["cache"]}</td><td class=r>{r["live"]}</td>
+        <td class=r>{r["helper"]}</td><td class=r>{r["failed"]}</td><td class=r><b>{pct(r["cache"], r["cache"] + r["live"] + r["helper"] + r["failed"])}%</b></td></tr>""")
     top_rows = rows(d["topWeek"], lambda r: f"<tr><td>{_e(r['title'])}<div class=muted>{_e(r['artist'])}</div></td><td class='r'>{r['n']}</td></tr>")
     ent = " · ".join(f"{v} {_e(k)}" for k, v in sorted(d["entities"].items())) or "none"
     meter = lambda v: f"<div class=progress role=progressbar aria-valuenow={v} aria-valuemin=0 aria-valuemax=100><i style='width:{v}%'></i></div>"
@@ -915,6 +929,7 @@ def dashboard(request: Request):
 {sec(1, "Devices")}<table class=table>{dev_rows}</table>
 <div class=two><div>{sec(2, "Recent plays")}<table class=table>{play_rows}</table></div><div>{sec(3, "Top songs · 7 days")}<table class=table>{top_rows}</table></div></div>
 {sec(4, "Audio requests")}<table class=table>{log_rows}</table>
-{sec(5, f"Cached songs · {c['files']}")}<table class=table>{cache_rows}</table>
+{sec(5, "Where songs came from · 14 days")}<table class=table><thead><tr><th>Day</th><th class=r>Cache</th><th class=r>Live</th><th class=r>Mac helper</th><th class=r>Failed</th><th class=r>From cache</th></tr></thead>{src_rows}</table>
+{sec(6, f"Cached songs · {c['files']}")}<table class=table>{cache_rows}</table>
 <p class="muted small foot">Synced data: {ent}</p>
 </main></body></html>"""
