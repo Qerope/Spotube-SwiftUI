@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl unz
  && unzip -q /tmp/d.zip -d /usr/local/bin && rm /tmp/d.zip
 # yt-dlp is fixed per image (YTDLP_VERSION, latest when empty); lyd-rebuild on the host makes a new image when one is out.
 ARG YTDLP_VERSION=
-RUN pip install --no-cache-dir "fastapi>=0.115" "uvicorn[standard]>=0.30" "yt-dlp${YTDLP_VERSION:+==$YTDLP_VERSION}"
+RUN pip install --no-cache-dir "fastapi>=0.115" "uvicorn[standard]>=0.30" "yt-dlp[default]${YTDLP_VERSION:+==$YTDLP_VERSION}"   # [default] brings yt-dlp-ejs, the challenge solver signed-in (cookie) requests need
 ARG VERSION=dev
 ENV LYD_VERSION=$VERSION
 COPY app /app
