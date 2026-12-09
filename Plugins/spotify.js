@@ -31,7 +31,7 @@ async function token() {
   const c = JSON.parse(localStorage.getItem("tok") || "null");
   if (c && c.exp - Date.now() > 60000) return c.t;
   const dc = localStorage.getItem("sp_dc");
-  if (!dc) throw new Error("Not logged in. Plugins → Spotify → Log in");
+  if (!dc) throw new Error("Not logged in. Settings › Log In to Spotify");
   for (const bust of [false, true]) {
     const ns = await (await fetch(NUANCES + (bust ? "?t=" + Date.now() : ""))).json();
     const n = ns.reduce((a, b) => (b.v > a.v ? b : a));
