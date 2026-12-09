@@ -230,8 +230,11 @@ async def lifespan(_):
     global LOOP
     LOOP = asyncio.get_running_loop()
     warm = asyncio.create_task(warm_loop())
+    scrobble = asyncio.create_task(lb_loop()) if LB_TOKEN else None
     yield
     warm.cancel()
+    if scrobble:
+        scrobble.cancel()
 
 
 app = FastAPI(title="Lyd server", version=VERSION, lifespan=lifespan)
@@ -649,6 +652,51 @@ async def warm_loop():
         await asyncio.sleep(3600)
 
 
+LB_TOKEN = os.environ.get("LISTENBRAINZ_TOKEN", "")
+LB_URL = os.environ.get("LISTENBRAINZ_URL", "https://api.listenbrainz.org")
+lb = {"sent": 0, "last_error": "", "last_ok": 0}
+
+
+def lb_pending(limit: int = 100) -> list[sqlite3.Row]:
+    """Plays not sent yet that count as a listen (ListenBrainz's rule: 4 minutes, or half the song, at least 30 s)."""
+    done = int((db.one("SELECT value FROM meta WHERE key='lb_last'") or {"value": 0})["value"])
+    return db.q("""SELECT p.id, p.started_at, t.title, t.artist, t.album, p.duration FROM plays p JOIN tracks t ON t.id = p.track_id
+        WHERE p.id > ? AND t.title IS NOT NULL AND t.artist IS NOT NULL AND coalesce(p.listened, 0) >= 30
+        AND p.listened >= min(240, coalesce(p.duration, 0) / 2) ORDER BY p.id LIMIT ?""", (done, limit))
+
+
+def lb_submit() -> int:
+    """Sends the next batch of listens; returns how many. The position only moves after ListenBrainz accepted them."""
+    rows = lb_pending()
+    if not rows:
+        return 0
+    import urllib.request
+    payload = [{"listened_at": int(r["started_at"] // 1000), "track_metadata": {
+        "artist_name": r["artist"], "track_name": r["title"], **({"release_name": r["album"]} if r["album"] else {}),
+        "additional_info": {"media_player": "Lyd", **({"duration_ms": int(r["duration"] * 1000)} if r["duration"] else {})}}} for r in rows]
+    req = urllib.request.Request(f"{LB_URL}/1/submit-listens", method="POST", data=json.dumps(
+        {"listen_type": "import" if len(rows) > 1 else "single", "payload": payload}).encode(),
+        headers={"Authorization": f"Token {LB_TOKEN}", "Content-Type": "application/json"})
+    urllib.request.urlopen(req, timeout=30).read()
+    db.q("INSERT OR REPLACE INTO meta VALUES('lb_last', ?)", (str(rows[-1]["id"]),))
+    lb["sent"] += len(rows); lb["last_ok"] = now(); lb["last_error"] = ""
+    return len(rows)
+
+
+async def lb_loop():
+    """Scrobbles finished plays to ListenBrainz when LISTENBRAINZ_TOKEN is set; history first, then every 2 minutes."""
+    while True:
+        try:
+            while await asyncio.to_thread(lb_submit) == 100:
+                await asyncio.sleep(2)
+            wait = 120
+        except Exception as e:  # noqa
+            lb["last_error"] = str(e)[:200]
+            log.warning("listenbrainz: %s", e)
+            wait = 3600 if "401" in str(e) else 600
+        await asyncio.sleep(wait)
+
+
 def helpers_online() -> list[str]:
     """Macs that can run yt-dlp and are long-polling right now, most recently seen first."""
     return [r["id"] for r in db.q("SELECT id FROM devices WHERE helper=1 AND last_seen>? ORDER BY last_seen DESC", (now() - 90_000,))]
@@ -856,6 +904,7 @@ def dashboard_data() -> dict:
         "youtube": {**yt, "blocked": time.time() < yt["blocked_until"], "ytdlp": ytdlp_version, "proxy": bool(PROXIES), "cookies": COOKIES.exists(),
                     "cookiesExpire": cookies_expire()},
         "server": {"version": VERSION, "uptime": int(time.time() - STARTED)},
+        "listenbrainz": {**lb, "on": bool(LB_TOKEN)},
     }
 
 
@@ -944,6 +993,7 @@ def dashboard(request: Request):
 </div>
 <div class="alert {ytc or 'ok'}"><span class=label>YouTube</span><span class=msg>{_e(yts)}</span><span class="act muted small">{y["server"]} by server · {y["helper"]} by Mac helpers · {y["failed"]} failed since restart{" · cookies until " + time.strftime("%-d %b %Y", time.gmtime(y["cookiesExpire"])) if y["cookiesExpire"] else ""}</span></div>
 {f'<p class="muted small">Last error {_ago(y["last_error_at"])}: {_e(y["last_error"][:140])}</p>' if y["last_error"] else ""}
+{(f'<p class="muted small">ListenBrainz: {d["listenbrainz"]["sent"]} sent since restart' + (f', last error: {_e(d["listenbrainz"]["last_error"][:140])}' if d["listenbrainz"]["last_error"] else "") + "</p>") if d["listenbrainz"]["on"] else ""}
 {sec(1, "Devices")}<table class=table>{dev_rows}</table>
 <div class=two><div>{sec(2, "Recent plays")}<table class=table>{play_rows}</table></div><div>{sec(3, "Top songs · 7 days")}<table class=table>{top_rows}</table></div></div>
 {sec(4, "Audio requests")}<table class=table>{log_rows}</table>

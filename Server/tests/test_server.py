@@ -99,4 +99,31 @@ main.COOKIES.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRU
 assert main.cookies_expire() == 1800000000 and main.dashboard_data()["youtube"]["cookiesExpire"] == 1800000000
 main.COOKIES.unlink()
 
+# ListenBrainz: only real listens go, each once, and a refused batch is sent again later
+got, lb_status = [], [200]
+class FakeLB(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        self.send_response(lb_status[0]); self.end_headers(); self.wfile.write(b"{}")
+        if lb_status[0] == 200:
+            got.append((self.headers["authorization"], body))
+    def log_message(self, *a): pass
+lbs = HTTPServer(("127.0.0.1", 18772), FakeLB); threading.Thread(target=lbs.serve_forever, daemon=True).start()
+main.LB_URL, main.LB_TOKEN = "http://127.0.0.1:18772", "tok"
+main.db.q("INSERT INTO meta VALUES('lb_last', (SELECT max(id) FROM plays))")
+main.db.q("INSERT OR REPLACE INTO tracks(id,title,artist,album) VALUES('lb1','Song','Band','Record')")
+for uid, listened in (("lbA", 200.0), ("lbB", 10.0), ("lbC", 110.0)):
+    main.db.q("INSERT INTO plays(uid,track_id,device_id,started_at,listened,duration) VALUES(?,?,?,?,?,?)", (uid, "lb1", "d", 1_700_000_000_000, listened, 210.0))
+lb_status[0] = 503
+try:
+    main.lb_submit(); raise AssertionError("expected an error")
+except Exception as e:
+    assert "503" in str(e), e
+assert not got and len(main.lb_pending()) == 2
+lb_status[0] = 200
+assert main.lb_submit() == 2 and main.lb_submit() == 0
+auth_h, body = got[0]
+assert auth_h == "Token tok" and body["listen_type"] == "import" and body["payload"][0]["track_metadata"]["track_name"] == "Song"
+assert body["payload"][0]["listened_at"] == 1_700_000_000
+
 print("PASS")
