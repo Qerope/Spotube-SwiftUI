@@ -50,7 +50,6 @@ assert c.get("/dashboard?k=" + "legacy" * 8).status_code == 401, "the token in t
 r = c.get("/dashboard", headers={"x-pyd-user": "abc"})
 assert r.status_code == 200 and "<title>Lyd Server</title>" in r.text and "refreshes every" not in r.text
 assert "letterpress" in r.text.lower() or "--accent" in r.text, "kit stylesheet inlined"
-open("/tmp/dash.html", "w").write(r.text)
 with TestClient(main.app) as started:   # runs startup, which reads the yt-dlp version
     assert started.get("/health").json()["ytdlp"]
 print("PASS")
