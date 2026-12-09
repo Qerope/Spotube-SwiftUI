@@ -788,6 +788,23 @@ def _e(x) -> str:
     return html.escape(str(x if x is not None else ""))
 
 
+AUTH_COOKIES = {"SID", "__Secure-1PSID", "__Secure-3PSID", "SAPISID", "LOGIN_INFO"}
+
+
+def cookies_expire() -> Optional[int]:
+    """When the sign-in in the yt-dlp cookies file runs out (the earliest of its sign-in cookies), as epoch seconds."""
+    try:
+        lines = COOKIES.read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    ends = []
+    for l in lines:
+        f = l.removeprefix("#HttpOnly_").split("\t")
+        if len(f) == 7 and f[5] in AUTH_COOKIES and f[4].isdigit() and int(f[4]) > 0 and ("youtube" in f[0] or "google" in f[0]):
+            ends.append(int(f[4]))
+    return min(ends) if ends else None
+
+
 def cached_songs() -> list[dict]:
     """Cached files with the song they belong to (via the synced YouTube matches), most recently streamed first."""
     titles = {}
@@ -836,7 +853,8 @@ def dashboard_data() -> dict:
         "entities": {r["kind"]: r["n"] for r in db.q("SELECT kind, count(*) n FROM entities WHERE deleted=0 GROUP BY kind")},
         "db": sum(p.stat().st_size for p in DBDIR.glob("*")),
         "cached": cached_songs(),
-        "youtube": {**yt, "blocked": time.time() < yt["blocked_until"], "ytdlp": ytdlp_version, "proxy": bool(PROXIES), "cookies": COOKIES.exists()},
+        "youtube": {**yt, "blocked": time.time() < yt["blocked_until"], "ytdlp": ytdlp_version, "proxy": bool(PROXIES), "cookies": COOKIES.exists(),
+                    "cookiesExpire": cookies_expire()},
         "server": {"version": VERSION, "uptime": int(time.time() - STARTED)},
     }
 
@@ -924,7 +942,7 @@ def dashboard(request: Request):
  <div class=stat><span class=label>Streaming · 24 h</span><div class=big>{a["requests"]}</div><div class=delta>requests · {hit} from cache · avg {a["avgMs"]} ms · {a["errors"]} errors</div></div>
  <div class=stat><span class=label>Listening</span><div class=big>{pl["day"]} <small class=muted>today</small></div><div class=delta>{pl["week"]} plays · {pl["hoursWeek"]} h this week · {pl["total"]} all time</div></div>
 </div>
-<div class="alert {ytc or 'ok'}"><span class=label>YouTube</span><span class=msg>{_e(yts)}</span><span class="act muted small">{y["server"]} by server · {y["helper"]} by Mac helpers · {y["failed"]} failed since restart</span></div>
+<div class="alert {ytc or 'ok'}"><span class=label>YouTube</span><span class=msg>{_e(yts)}</span><span class="act muted small">{y["server"]} by server · {y["helper"]} by Mac helpers · {y["failed"]} failed since restart{" · cookies until " + time.strftime("%-d %b %Y", time.gmtime(y["cookiesExpire"])) if y["cookiesExpire"] else ""}</span></div>
 {f'<p class="muted small">Last error {_ago(y["last_error_at"])}: {_e(y["last_error"][:140])}</p>' if y["last_error"] else ""}
 {sec(1, "Devices")}<table class=table>{dev_rows}</table>
 <div class=two><div>{sec(2, "Recent plays")}<table class=table>{play_rows}</table></div><div>{sec(3, "Top songs · 7 days")}<table class=table>{top_rows}</table></div></div>

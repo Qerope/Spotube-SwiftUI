@@ -91,4 +91,12 @@ today = main.dashboard_data()["sources"][0]
 assert today["cache"] >= 2 and today["live"] >= 1 and today["failed"] >= 1, today
 assert "Where songs came from" in c.get("/dashboard", headers={"x-pyd-user": "me"}).text
 
+# the cookies file's sign-in: its earliest sign-in cookie, ignoring session and unrelated cookies
+assert main.cookies_expire() is None
+main.COOKIES.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1900000000\tLOGIN_INFO\tx\n"
+                        "#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t1800000000\t__Secure-3PSID\ty\n.youtube.com\tTRUE\t/\tTRUE\t1700000000\tPREF\tz\n"
+                        ".youtube.com\tTRUE\t/\tTRUE\t0\tSID\tw\n")
+assert main.cookies_expire() == 1800000000 and main.dashboard_data()["youtube"]["cookiesExpire"] == 1800000000
+main.COOKIES.unlink()
+
 print("PASS")
