@@ -10,13 +10,25 @@ import UIKit
 @MainActor enum Fixtures {
     static var on: Bool { UserDefaults.standard.bool(forKey: "fixtures") }
 
+    static let artByAlbum: [String: String] = [
+        "Weightless": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/08/ac/60/08ac6087-4021-0336-dda3-a762ca95bf8e/cover.jpg/600x600bb.jpg",
+        "Spaces": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/9f/40/da/9f40da77-e818-f6f8-b252-d02a2ed7c89f/4050486115855_cover.jpg/600x600bb.jpg",
+        "Mezzanine": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/8a/c1/04/8ac104fb-d37e-1433-5d2e-805710d7a7c4/00602567930983.rgb.jpg/600x600bb.jpg",
+        "Immunity": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/78/c7/d5/78c7d516-d9a7-0cb9-1fee-0b53dfc74d96/887830017664.png/600x600bb.jpg",
+        "Ágætis byrjun": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/f7/34/fd/f734fd6c-aeca-8052-825c-706d1c665a8b/190296941856.jpg/600x600bb.jpg",
+        "Drukqs": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/98/75/2f/98752fcb-0c8f-1e6e-cca3-2553ac9d46ab/0801061009236.png/600x600bb.jpg",
+        "Odyssey": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/4f/13/65/4f1365b0-e97c-c469-c438-2f7d8f204355/872133025584_cover.jpg/600x600bb.jpg",
+        "Play": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/f9/d8/1d/f9d81d16-b567-5e6d-1304-ceb850c3cd3a/5061041450198.jpg/600x600bb.jpg",
+        "Lady Lady": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/8b/ac/2c/8bac2c19-2efa-8292-ab07-d7d9277e7dfc/842812108273.jpg/600x600bb.jpg",
+    ]
+
     static let songs: [Track] = [
         ("Weightless", "Marconi Union", "Weightless", 488), ("Night Drive", "Kalinka", "Tarkovsky", 261), ("Heavy Water", "Nils Frahm", "Spaces", 312),
         ("Teardrop", "Massive Attack", "Mezzanine", 329), ("Open Eye Signal", "Jon Hopkins", "Immunity", 466), ("Svefn-g-englar", "Sigur Rós", "Ágætis byrjun", 596),
         ("Re: Stacks", "Bon Iver", "For Emma, Forever Ago", 401), ("Avril 14th", "Aphex Twin", "Drukqs", 125), ("Resonance", "HOME", "Odyssey", 212),
         ("Porcelain", "Moby", "Play", 241), ("Says", "Nils Frahm", "Spaces", 468), ("Tadow", "Masego", "Lady Lady", 304),
     ].enumerated().map { i, s in
-        Track(id: "fx\(i)", title: s.0, artist: s.1, album: s.2, art: nil, duration: Double(s.3), extra: ["albumUri": "spotify:album:fa\(i)", "artistUri": "spotify:artist:fr\(i)"])
+        Track(id: "fx\(i)", title: s.0, artist: s.1, album: s.2, art: artByAlbum[s.2], duration: Double(s.3), extra: ["albumUri": "spotify:album:fa\(i)", "artistUri": "spotify:artist:fr\(i)"])
     }
 
     static func install() {

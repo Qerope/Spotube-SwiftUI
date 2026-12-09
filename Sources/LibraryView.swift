@@ -106,7 +106,7 @@ struct CollectionGrid: View {
             if section == .playlists {
                 HStack(spacing: 12) {
                     Button("New playlist") { router.newPlaylistTracks = [] }.buttonStyle(.lp)
-                    Button("New smart playlist") { router.smartEdit = SmartEdit() }.buttonStyle(.lp)
+                    Button("Smart playlist") { router.smartEdit = SmartEdit() }.buttonStyle(.lp)
                     Spacer()
                 }.padding(.horizontal, Theme.gutter).padding(.top, 12)
             }
