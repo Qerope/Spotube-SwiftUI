@@ -13,8 +13,8 @@ import AVFoundation
             UserDefaults.standard.set("Red", forKey: "accent"); UserDefaults.standard.set(true, forKey: "accentV2")
         }
         // Letterpress: everyone moves to the kit's violet once; the picker still offers the others.
-        if !UserDefaults.standard.bool(forKey: "accentV3") {
-            UserDefaults.standard.set("Violet", forKey: "accent"); UserDefaults.standard.set(true, forKey: "accentV3")
+        if !UserDefaults.standard.bool(forKey: "accentV4") {
+            UserDefaults.standard.set("Red", forKey: "accent"); UserDefaults.standard.set(true, forKey: "accentV4")
         }
         #if os(iOS)
         LyNavBar.install()
@@ -106,11 +106,11 @@ import AVFoundation
 }
 
 enum Theme {
-    static let defaultAccent = "Violet"
+    static let defaultAccent = "Red"
     /// Apple Music red (#FA2D48).
     static let red = Color(red: 250 / 255, green: 45 / 255, blue: 72 / 255)
     static let accents: [(String, Color)] = [
-        ("Violet", LP.accent), ("Red", red), ("Green", Color(red: 0.12, green: 0.84, blue: 0.38)),
+        ("Red", LP.accent), ("Violet", Color(red: 0.35, green: 0.18, blue: 0.61)), ("Green", Color(red: 0.12, green: 0.84, blue: 0.38)),
         ("Pink", Color(red: 1, green: 0.33, blue: 0.6)), ("Orange", .orange), ("Yellow", .yellow),
         ("Blue", Color(red: 0.25, green: 0.55, blue: 1)), ("Teal", .teal),
     ]

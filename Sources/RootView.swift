@@ -342,7 +342,7 @@ enum DebugRoute {
             else if !arg.isEmpty { VideoHub.shared.play(YTVideo(id: arg, title: "", channel: "")) }
         case "smart": router.smartEdit = SmartEdit()
         case "artist": router.open(Collection(id: arg, title: "Artist", kind: "artist"))
-        case "album", "playlist", "collection": router.open(Collection(id: arg, title: ""))
+        case "album", "playlist", "collection": router.open(Collection(id: arg, title: arg == "favorites" ? "Favorite Songs" : ""))
         case "player": router.showFull = true
         case "lyrics": router.showFull = true; router.panel = .lyrics
         case "queue": router.showFull = true; router.panel = .queue

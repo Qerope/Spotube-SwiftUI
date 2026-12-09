@@ -72,7 +72,7 @@ struct MiniPlayerAccessory: View {
                 }
                 Spacer(minLength: 4)
                 PlayPauseButton(size: 22, filled: false)
-                Button { p.next() } label: { LPIcon("arrow-right", size: 22).frame(width: 44, height: 44) }.accessibilityLabel("Next")
+                Button { p.next() } label: { LPIcon("arrow-right", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("Next")
             }
             .padding(.horizontal, 16).padding(.vertical, 6).background(LP.surface)
             .overlay(alignment: .top) { GeometryReader { g in Rectangle().fill(LP.accent).frame(width: g.size.width * min(1, p.progress / d), height: 2) }.frame(height: 2).offset(y: -1) }

@@ -119,7 +119,7 @@ struct CollectionView: View {
         .searchable(text: $filter, placement: .toolbar, prompt: "Find in \(noun)")
         .toolbar {
             ToolbarItem { sortMenu }
-            ToolbarItem { Menu { moreMenu } label: { LPIcon("more", size: 22).frame(width: 44, height: 44) } }
+            ToolbarItem { Menu { moreMenu } label: { LPIcon("more", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) } }
         }
         #endif
         .task(id: "\(c.id)|\(pm.revision)") { await load() }
@@ -245,7 +245,7 @@ struct CollectionView: View {
                 Text(sort == .original ? "Normal" : sort == .added || sort == .duration || sort == .popularity ? "Lowest / Oldest First" : "A → Z").tag(true)
                 Text(sort == .original ? "Reversed" : sort == .added || sort == .duration || sort == .popularity ? "Highest / Newest First" : "Z → A").tag(false)
             }.pickerStyle(.inline)
-        } label: { LPIcon("sort", size: 22).frame(width: 44, height: 44) }
+        } label: { LPIcon("sort", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }
         .help("Sort")
     }
 

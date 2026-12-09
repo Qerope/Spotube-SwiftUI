@@ -27,7 +27,7 @@ struct SettingsView: View {
             #if os(iOS)
             LyMasthead(kicker: "Preferences", title: "Settings").listRowInsets(EdgeInsets(top: 0, leading: Theme.gutter, bottom: 8, trailing: Theme.gutter)).listRowSeparator(.hidden)
             #endif
-            Section("Spotify") {
+            LySection("Spotify") {
                 LabeledContent("Account", value: spotifyIn ? "Logged in" : "Not logged in")
                 if let p = pm.plugins.first(where: { $0.has("login") }) {
                     if spotifyIn {
@@ -60,10 +60,10 @@ struct SettingsView: View {
                 #if os(macOS)
                 Toggle("Fetch songs for my other devices", isOn: $cloud.helper)
                 #endif
-            } header: { Text("Server") }
+            } header: { LyHeader("Server") }
 
             if !cloud.devices.isEmpty {
-                Section("Devices") {
+                LySection("Devices") {
                     ForEach(cloud.devices) { d in
                         HStack {
                             Image(systemName: d.icon).frame(width: 24)
@@ -79,7 +79,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Playback") {
+            LySection("Playback") {
                 Toggle("Crossfade", isOn: Binding(get: { player.crossfade > 0 }, set: { player.crossfade = $0 ? 6 : 0 }))
                 if player.crossfade > 0 {
                     LabeledContent {
@@ -98,7 +98,7 @@ struct SettingsView: View {
                 Toggle("Download only on Wi-Fi", isOn: $dl.wifiOnly)
             }
 
-            Section("Storage") {
+            LySection("Storage") {
                 LabeledContent("Downloaded", value: "\(dl.items.count) songs · \(dl.totalBytes.bytes)")
                 LabeledContent("Cached songs", value: cacheSize.bytes)
                 Picker("Cache limit", selection: $cacheLimit) {
@@ -110,15 +110,16 @@ struct SettingsView: View {
                     } message: { Text("Downloads are kept. Cached songs will stream again next time.") }
             }
 
-            Section("Appearance") {
+            LySection("Appearance") {
                 Picker("Accent color", selection: $accent) {
                     ForEach(Theme.accents, id: \.0) { a in Label { Text(a.0) } icon: { Circle().fill(a.1).frame(width: 12, height: 12) }.tag(a.0) }
                 }
+                LyOLEDToggle()
             }
 
             PluginsSection()
 
-            Section("About") {
+            LySection("About") {
                 LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")
                 LabeledContent("Device", value: cloud.deviceName)
                 Link("Lyrics by LRCLIB", destination: URL(string: "https://lrclib.net")!)
@@ -180,7 +181,7 @@ struct PluginsSection: View {
             }
             Button("Install from File…") { importing = true }
             if let msg { Text(msg).font(.footnote).foregroundStyle(.secondary) }
-        } header: { Text("Plugins") }
+        } header: { LyHeader("Plugins") }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.javaScript, .plainText]) { r in Task { await install(try? r.get()) } }
     }
     private func install(_ u: URL?) async {

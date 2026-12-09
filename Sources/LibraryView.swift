@@ -18,7 +18,7 @@ struct LibraryView: View {
                     Menu {
                         Button { router.newPlaylistTracks = [] } label: { Label("New Playlist", systemImage: "music.note.list") }
                         Button { router.smartEdit = SmartEdit() } label: { Label("New Smart Playlist", systemImage: "gearshape.2") }
-                    } label: { LPIcon("plus", size: 22).frame(width: 44, height: 44) }.accessibilityLabel("New")
+                    } label: { LPIcon("plus", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("New")
                     ProfileMenu()
                     #endif
                 }.padding(.horizontal, Theme.gutter)
@@ -40,7 +40,7 @@ struct LibraryView: View {
                 if !lib.recentlyAdded.isEmpty || !lib.allPlaylists.isEmpty {
                     Shelf(title: "Recently added") { ForEach((lib.recentlyAdded + lib.allPlaylists).uniqueByID.prefix(24)) { CollectionCard(c: $0, size: 160) } }
                 }
-            }.padding(.vertical, 12)
+            }.padding(.bottom, 12)
         }
         .scrollContentBackground(.hidden).background(LP.paper)
         #if os(iOS)
@@ -141,7 +141,7 @@ struct CollectionGrid: View {
                 ForEach(Sort.allCases, id: \.self) { Text($0 == .subtitle && section == .playlists ? "Owner" : $0 == .subtitle ? "Artist" : $0.rawValue).tag($0.rawValue) }
             }.pickerStyle(.inline)
             Button { Task { await lib.refreshSpotify() } } label: { Label("Refresh from Spotify", systemImage: "arrow.clockwise") }
-        } label: { LPIcon("sort", size: 22).frame(width: 44, height: 44) }.accessibilityLabel("Sort")
+        } label: { LPIcon("sort", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("Sort")
     }
 }
 

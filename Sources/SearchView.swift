@@ -24,7 +24,7 @@ struct SearchView: View {
                 LyFilterField(prompt: "Artists, songs, albums, playlists", text: $q).focused($focused).onSubmit { remember(q) }.padding(.horizontal, Theme.gutter)
                 #endif
                 if q.trimmingCharacters(in: .whitespaces).isEmpty { idle } else { results }
-            }.padding(.vertical, 12)
+            }.padding(.bottom, 12)
         }
         .scrollContentBackground(.hidden).background(LP.paper)
         .scrollDismissesKeyboard(.immediately)

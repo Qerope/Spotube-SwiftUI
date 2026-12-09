@@ -23,7 +23,7 @@ struct StatsView: View {
                     EmptyState(title: cloud.enabled ? "Couldn't load stats" : "Server needed", icon: "chart.bar.xaxis",
                                message: cloud.enabled ? err : "Replay uses your Lyd server's listening history. Set it up in Settings, under Server.")
                 } else { ProgressView().frame(maxWidth: .infinity).padding(60) }
-            }.padding(.vertical, 16)
+            }.padding(.bottom, 16)
         }
         .scrollContentBackground(.hidden).background(LP.paper)
         .navigationTitle("").lyChrome()

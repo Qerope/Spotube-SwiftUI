@@ -27,10 +27,10 @@ struct VideosView: View {
             .navigationDestination(for: YTChannel.self) { ChannelView(channel: $0).lyPush() }
             #if os(macOS)
             .toolbar {
-                ToolbarItem { Button { showSubs = true } label: { LPIcon("users", size: 22).frame(width: 44, height: 44) }.help("Subscriptions") }
+                ToolbarItem { Button { showSubs = true } label: { LPIcon("users", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }.help("Subscriptions") }
                 ToolbarItem {
                     Button { showSignIn = true } label: {
-                        if auth.signedIn, let p = auth.photo { Art(url: p, size: 26, radius: 13) } else { LPIcon("user", size: 22).frame(width: 44, height: 44) }
+                        if auth.signedIn, let p = auth.photo { Art(url: p, size: 26, radius: 13) } else { LPIcon("user", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }
                     }.help("Google account")
                 }
             }
@@ -49,9 +49,9 @@ struct VideosView: View {
         VStack(alignment: .leading, spacing: 12) {
             LyMasthead(kicker: "Watch", title: "Videos") {
                 #if os(iOS)
-                Button { showSubs = true } label: { LPIcon("users", size: 22).frame(width: 44, height: 44) }.accessibilityLabel("Subscriptions")
+                Button { showSubs = true } label: { LPIcon("users", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("Subscriptions")
                 Button { showSignIn = true } label: {
-                    if auth.signedIn, let p = auth.photo { Art(url: p, size: 26, radius: 13).frame(width: 44, height: 44) } else { LPIcon("user", size: 22).frame(width: 44, height: 44) }
+                    if auth.signedIn, let p = auth.photo { Art(url: p, size: 26, radius: 13).frame(width: 44, height: 44) } else { LPIcon("user", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }
                 }.accessibilityLabel("Google account")
                 #endif
             }.padding(.horizontal, Theme.gutter)

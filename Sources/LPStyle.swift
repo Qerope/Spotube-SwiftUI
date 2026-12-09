@@ -57,7 +57,7 @@ extension EnvironmentValues { var lyPushed: Bool { get { self[LyPushedKey.self] 
 struct LyBackButton: View {
     @Environment(\.dismiss) var dismiss
     var body: some View {
-        Button { dismiss() } label: { LPIcon("chevron-left", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }
+        Button { dismiss() } label: { LPIcon("chevron-left", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()).contentShape(Rectangle()) }
             .buttonStyle(.plain).accessibilityLabel("Back")
     }
 }
@@ -78,11 +78,11 @@ struct LyMasthead<A: View>: View {
                     Spacer(minLength: 8)
                     if let trailing { Text(trailing).font(LP.serif(14, .semibold).smallCaps()).tracking(1.4).foregroundStyle(LP.ink2).monospacedDigit().lineLimit(1).padding(.trailing, A.self == EmptyView.self ? 0 : 12) }
                     actions.padding(.trailing, -12)
-                }.frame(minHeight: pushed || A.self != EmptyView.self ? 44 : 24)
+                }.frame(minHeight: 44)
                 Text(title).font(LP.display(38, .bold)).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
             }.padding(.top, 2).padding(.bottom, 10)
             LPDoubleRule()
-        }
+        }.padding(.top, 12)
     }
 }
 extension LyMasthead where A == EmptyView {
@@ -94,7 +94,7 @@ struct LyTopBar<A: View>: View {
     @ViewBuilder var actions: A
     @Environment(\.lyPushed) private var pushed
     var body: some View {
-        HStack(spacing: 0) { if pushed { LyBackButton() }; Spacer(); actions }.padding(.horizontal, 4).frame(height: 44)
+        HStack(spacing: 0) { if pushed { LyBackButton() }; Spacer(); actions }.padding(.horizontal, 4).frame(height: 44).padding(.top, 18)
     }
 }
 
@@ -275,4 +275,44 @@ extension View {
         self
         #endif
     }
+}
+
+/// Form section with the printed small-caps header (the system one is plain body text).
+struct LySection<C: View>: View {
+    let title: String; @ViewBuilder var content: C
+    init(_ title: String, @ViewBuilder content: () -> C) { self.title = title; self.content = content() }
+    var body: some View {
+        Section { content } header: { LyHeader(title) }
+    }
+}
+
+/// Settings row: true-black dark mode for OLED screens.
+struct LyOLEDToggle: View {
+    @AppStorage(LP.oledKey) private var on = false
+    var body: some View {
+        Toggle("OLED black in dark mode", isOn: $on).onChange(of: on) { _, _ in lyRefreshAppearance() }
+    }
+}
+
+/// Dynamic colours cache per trait set, so nudge the appearance for them to resolve again.
+func lyRefreshAppearance() {
+    #if os(iOS)
+    for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+        for w in scene.windows {
+            let was = w.overrideUserInterfaceStyle
+            w.overrideUserInterfaceStyle = w.traitCollection.userInterfaceStyle == .dark ? .light : .dark
+            DispatchQueue.main.async { w.overrideUserInterfaceStyle = was }
+        }
+    }
+    #else
+    let was = NSApp.appearance
+    NSApp.appearance = NSAppearance(named: NSApp.effectiveAppearance.name == .darkAqua ? .aqua : .darkAqua)
+    DispatchQueue.main.async { NSApp.appearance = was }
+    #endif
+}
+
+struct LyHeader: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(LP.serif(14, .semibold).smallCaps()).tracking(1.4).foregroundStyle(LP.ink2).textCase(nil) }
 }

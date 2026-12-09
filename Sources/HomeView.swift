@@ -52,7 +52,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .padding(.vertical, 12)
+            .padding(.bottom, 12)
         }
         .scrollContentBackground(.hidden).background(LP.paper)
         #if os(iOS)
@@ -208,7 +208,7 @@ struct ProfileMenu: View {
         Menu {
             Button { router.push(.stats) } label: { Label("Replay", systemImage: "chart.bar.xaxis") }
             Button { router.push(.settings) } label: { Label("Settings", systemImage: "gearshape") }
-        } label: { LPIcon("user", size: 22).frame(width: 44, height: 44) }
+        } label: { LPIcon("user", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }
     }
 }
 #endif
