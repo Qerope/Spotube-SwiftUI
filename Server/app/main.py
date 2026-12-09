@@ -856,6 +856,16 @@ h1.title { font-size: clamp(44px, 7vw, 72px); margin: 48px 0 32px; }
 """
 
 
+_FONTS = {f.name for f in (_HERE / "fonts").glob("lp-*.woff2")}
+
+
+@app.get("/fonts/{name}", include_in_schema=False)   # the kit's CSS loads fonts/ relative to the dashboard
+def lp_font(name: str):
+    if name not in _FONTS:
+        raise HTTPException(404)
+    return FileResponse(_HERE / "fonts" / name, media_type="font/woff2", headers={"Cache-Control": "public, max-age=604800"})
+
+
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request):
     # nginx signs the browser in through Pyd (auth_request) and sets X-Pyd-User; the rest of /spotube/ clears it.
