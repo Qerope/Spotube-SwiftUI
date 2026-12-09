@@ -8,6 +8,8 @@ services:
     image: lyd-server:current     # lyd-rebuild keeps the one before as lyd-server:previous
     container_name: spotube
     restart: unless-stopped
+    mem_limit: 1536m        # yt-dlp and ffmpeg per request
+    memswap_limit: 2g
     env_file: .env            # SPOTUBE_TOKEN=..., created by deploy.sh, never committed
     environment:
       DATA_DIR: /data
