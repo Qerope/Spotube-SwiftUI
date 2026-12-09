@@ -93,22 +93,29 @@ struct LySquareButton: View {
 /// Replaces the system tab bar: ruled, small-caps labels, line icons, 56 pt targets.
 struct LyTabBar: View {
     @Binding var tab: AppTab
+    @Namespace private var ns
     private let items: [(AppTab, String, String)] = [(.home, "Home", "home"), (.library, "Library", "layers"), (.videos, "Videos", "play"), (.search, "Search", "search")]
     var body: some View {
         VStack(spacing: 0) {
-            Rectangle().fill(LP.ink).frame(height: 1)
+            LPDoubleRule()
             HStack(spacing: 0) {
                 ForEach(items, id: \.0) { it in
-                    Button { tab = it.0 } label: {
-                        VStack(spacing: 4) {
-                            LPIcon(it.2, size: 22)
-                            Text(it.1).font(LP.serif(13, .semibold).smallCaps()).tracking(1)
+                    let on = tab == it.0
+                    Button { withAnimation(.snappy(duration: 0.22)) { tab = it.0 } } label: {
+                        VStack(spacing: 3) {
+                            ZStack {
+                                if on {
+                                    Rectangle().fill(LP.accent.opacity(0.12)).frame(width: 52, height: 30).matchedGeometryEffect(id: "plate", in: ns)
+                                        .overlay(Rectangle().stroke(LP.accent.opacity(0.5), lineWidth: 1).matchedGeometryEffect(id: "frame", in: ns))
+                                }
+                                LPIcon(it.2, size: 22)
+                            }.frame(height: 30)
+                            Text(it.1).font(on ? LP.display(13, .bold) : LP.serif(13)).tracking(0.2)
                         }
-                        .foregroundStyle(tab == it.0 ? LP.accent : LP.ink2).frame(maxWidth: .infinity, minHeight: 56)
-                        .overlay(alignment: .top) { if tab == it.0 { Rectangle().fill(LP.accent).frame(height: 3).offset(y: -1) } }
+                        .foregroundStyle(on ? LP.accent : LP.ink2).frame(maxWidth: .infinity, minHeight: 56).padding(.top, 4)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityAddTraits(tab == it.0 ? .isSelected : []).accessibilityLabel(it.1)
+                    .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : []).accessibilityLabel(it.1)
                 }
             }
         }.background(LP.surface.ignoresSafeArea(edges: .bottom))
