@@ -76,7 +76,7 @@ struct LyMasthead<A: View>: View {
                     if pushed { LyBackButton().padding(.leading, -12) }
                     Text(kicker).font(LP.serif(14, .semibold).smallCaps()).tracking(1.4).foregroundStyle(LP.ink2).lineLimit(1)
                     Spacer(minLength: 8)
-                    if let trailing { Text(trailing).font(LP.serif(14, .semibold).smallCaps()).tracking(1.4).foregroundStyle(LP.ink2).monospacedDigit().lineLimit(1).padding(.trailing, A.self == EmptyView.self ? 0 : 4) }
+                    if let trailing { Text(trailing).font(LP.serif(14, .semibold).smallCaps()).tracking(1.4).foregroundStyle(LP.ink2).monospacedDigit().lineLimit(1).padding(.trailing, A.self == EmptyView.self ? 0 : 12) }
                     actions.padding(.trailing, -12)
                 }.frame(minHeight: pushed || A.self != EmptyView.self ? 44 : 24)
                 Text(title).font(LP.display(38, .bold)).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
