@@ -599,6 +599,7 @@ def index(vid: str, dst: Path):
 
 
 PREFETCH_TOP = int(os.environ.get("PREFETCH_TOP", "200"))
+warm_failed: dict[str, int] = {}    # video id -> when the warm-up last failed on it
 
 
 def top_uncached(n: int) -> list[str]:
@@ -606,6 +607,7 @@ def top_uncached(n: int) -> list[str]:
     rows = db.q("""SELECT e.value v, count(*) n FROM plays p JOIN entities e ON e.kind='plugin' AND e.deleted=0
         AND e.key='youtube/m2:'||p.track_id GROUP BY p.track_id ORDER BY n DESC LIMIT ?""", (PREFETCH_TOP,))
     failed = {r["video_id"] for r in db.q("SELECT video_id FROM audio_log WHERE error IS NOT NULL AND at>?", (now() - 86_400_000,))}
+    failed |= {v for v, t in warm_failed.items() if now() - t < 86_400_000}
     out = []
     for r in rows:
         try:
@@ -628,9 +630,12 @@ async def warm_loop():
                     try:
                         await ensure(vid)
                         log.info("warmed %s", vid)
-                    except Exception as e:  # noqa: recorded, so top_uncached skips it for a day
-                        db.q("INSERT INTO audio_log(video_id,device_id,at,cache_hit,ms,error) VALUES(?,?,?,?,?,?)",
-                             (vid, "server", now(), 0, 0, str(getattr(e, "detail", e))[:300]))
+                    except Exception as e:  # noqa
+                        # a refusal (often YouTube's bot check) ends this run: more requests now would only
+                        # make it likelier the exit gets flagged for the songs people are actually playing
+                        warm_failed[vid] = now()
+                        log.info("warm-up stopped at %s: %s", vid, str(getattr(e, "detail", e))[:200])
+                        break
         except Exception as e:  # noqa
             log.warning("warm loop: %s", e)
         await asyncio.sleep(3600)
@@ -834,6 +839,7 @@ _LP_CSS = (_HERE / "letterpress.css").read_text()   # the Letterpress kit (hamed
 _MARK = (_HERE / "mark-L.svg").read_text().strip()
 _FAVICON = '<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,' + urllib.parse.quote((_HERE / "favicon-L.svg").read_text().strip()) + '">'
 _LYD_CSS = """
+td.muted:first-child, td.r, td.nw { white-space: nowrap; }
 .nav .wrap { min-height: 64px; flex-wrap: wrap; gap: 4px 24px; }
 main.wrap { padding-bottom: 72px; }
 h1.title { font-size: clamp(44px, 7vw, 72px); margin: 48px 0 32px; }
@@ -875,7 +881,7 @@ def dashboard(request: Request):
         <td>{_e(r["dev"])}</td><td>{"<span class='tag bad'>error</span> " + _e(r["error"]) if r["error"] else ("<span class=tag>cache</span>" if r["cache_hit"] else "<span class='tag warn'>fetched</span>")}</td>
         <td class='muted r'>{r["ms"]} ms</td></tr>""")
     play_rows = rows(d["recentPlays"], lambda r: f"""<tr><td class=muted>{_ago(r["started_at"])}</td><td>{_e(r["title"])}<div class=muted>{_e(r["artist"])}</div></td>
-        <td>{_e(r["dev"])}</td><td class='muted r'>{int((r["listened"] or 0) // 60)}:{int((r["listened"] or 0) % 60):02d}{" · skipped" if r["skipped"] else ""}</td></tr>""")
+        <td class=nw>{_e(r["dev"])}</td><td class='muted r'>{int((r["listened"] or 0) // 60)}:{int((r["listened"] or 0) % 60):02d}{" · skipped" if r["skipped"] else ""}</td></tr>""")
     cache_rows = rows(d["cached"], lambda r: f"""<tr><td>{_e(r["title"] or "Unknown song")}<div class=muted>{_e(r["artist"] or "")}
         <a class=muted href='https://youtu.be/{_e(r["video_id"])}'>{_e(r["video_id"])}</a></div></td>
         <td class='muted r'>{_gb(r["bytes"])}</td><td class='muted r'>{r["hits"]} plays</td><td class='muted r'>{_ago(r["last_access"])}</td></tr>""")
