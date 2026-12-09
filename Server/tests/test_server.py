@@ -52,6 +52,19 @@ assert r.status_code == 200 and "<title>Lyd Server</title>" in r.text and "refre
 assert "letterpress" in r.text.lower() or "--accent" in r.text, "kit stylesheet inlined"
 with TestClient(main.app) as started:   # runs startup, which reads the yt-dlp version
     assert started.get("/health").json()["ytdlp"]
+# long poll: with `since` it answers at once when the caller is behind, and old callers still get a list
+behind = c.get("/v1/commands/wait?device=w1&timeout=1&since=0&devices=-1", headers=H("A" * 43)).json()
+assert set(behind) == {"commands", "seq", "devices"} and behind["seq"] > 0, behind
+assert isinstance(c.get("/v1/commands/wait?device=w1&timeout=1", headers=H("A" * 43)).json(), list)
+t0 = time.time(); cur = c.get(f"/v1/commands/wait?device=w1&timeout=1&since={behind['seq']}&devices={behind['devices']}", headers=H("A" * 43)).json()
+assert cur["commands"] == [] and time.time() - t0 >= 0.9, "up to date: it waits"
+# the devices revision moves when a device changes song or pauses, not when only the position moves
+c.post("/v1/hello", json={"id": "w2", "name": "P", "platform": "iOS", "appVersion": "1"}, headers=H("A" * 43))
+r0 = main.rev["devices"]
+st = lambda tid, playing, pos: {"device": "w2", "state": {"queue": [{"id": tid}], "index": 0, "playing": playing, "position": pos}}
+c.put("/v1/state", json=st("s1", True, 1), headers=H("A" * 43)); assert main.rev["devices"] == r0 + 1
+c.put("/v1/state", json=st("s1", True, 9), headers=H("A" * 43)); assert main.rev["devices"] == r0 + 1
+c.put("/v1/state", json=st("s1", False, 9), headers=H("A" * 43)); assert main.rev["devices"] == r0 + 2
 # warm-up: most-played songs that aren't cached, skipping ones that failed today
 for i, (tid, vid, n) in enumerate([("t1", "aaaaaaaaaaa", 3), ("t2", "bbbbbbbbbbb", 5), ("t3", "ccccccccccc", 1)]):
     main.db.q("INSERT INTO entities(kind,key,value,updated_at) VALUES('plugin',?,?,0)", (f"youtube/m2:{tid}", json.dumps(vid)))

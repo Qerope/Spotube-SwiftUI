@@ -223,6 +223,8 @@ async def lifespan(_):
             c.execute("INSERT OR IGNORE INTO cache_files VALUES(?,?,?,?,0)", (vid, p.stat().st_size, now(), now()))
     for p in [*CACHE.glob("*.dl*"), *CACHE.glob("*.up*")]:
         p.unlink(missing_ok=True)
+    global LOOP
+    LOOP = asyncio.get_running_loop()
     warm = asyncio.create_task(warm_loop())
     yield
     warm.cancel()
@@ -249,6 +251,9 @@ class Hello(BaseModel):
 def hello(h: Hello, request: Request):
     ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "").split(",")[0].strip()
     ts = now()
+    if not db.one("SELECT 1 FROM devices WHERE id=?", (h.id,)):
+        rev["devices"] += 1
+        notify_all(skip=h.id)
     with db.tx() as c:
         c.execute("""INSERT INTO devices(id,name,platform,app_version,first_seen,last_seen,last_ip) VALUES(?,?,?,?,?,?,?)
           ON CONFLICT(id) DO UPDATE SET name=excluded.name, platform=excluded.platform, app_version=excluded.app_version,
@@ -277,8 +282,16 @@ class StateIn(BaseModel):
 
 @app.put("/v1/state", dependencies=[Depends(auth)])
 def put_state(s: StateIn):
+    def headline(st):   # what other devices show: the song and whether it plays (not the position)
+        q, i = (st or {}).get("queue") or [], (st or {}).get("index") or 0
+        cur = q[i] if isinstance(q, list) and 0 <= i < len(q) and isinstance(q[i], dict) else {}
+        return cur.get("id") or (cur.get("track") or {}).get("id"), bool((st or {}).get("playing"))
     with db.tx() as c:
+        old = c.execute("SELECT state FROM devices WHERE id=?", (s.device,)).fetchone()
         c.execute("UPDATE devices SET state=?, state_at=?, last_seen=? WHERE id=?", (json.dumps(s.state), now(), now(), s.device))
+    if headline(json.loads(old["state"]) if old and old["state"] else None) != headline(s.state):
+        rev["devices"] += 1
+        notify_all(skip=s.device)
     return {"ok": True}
 
 
@@ -299,11 +312,27 @@ def command(c: Command):
 
 
 waiters: dict[str, asyncio.Event] = {}
+LOOP: asyncio.AbstractEventLoop | None = None    # set at startup; sync routes run in worker threads
+rev = {"devices": 0}                             # bumped when a device starts, stops or changes song
 
 
 def notify(device: str):
-    if device in waiters:
-        waiters[device].set()
+    if device in waiters and LOOP:
+        try:
+            LOOP.call_soon_threadsafe(waiters[device].set)
+        except RuntimeError:       # that loop is gone (only in tests, where each request gets its own)
+            waiters.pop(device, None)
+
+
+def notify_all(skip: str = ""):
+    for d in list(waiters):
+        if d != skip:
+            notify(d)
+
+
+def current_seq() -> int:
+    r = db.one("SELECT value FROM meta WHERE key='seq'")
+    return int(r["value"]) if r else 0
 
 
 def take_commands(device: str) -> list[dict]:
@@ -317,19 +346,23 @@ def take_commands(device: str) -> list[dict]:
 
 
 @app.get("/v1/commands/wait", dependencies=[Depends(auth)])
-async def wait_commands(device: str, timeout: int = 25, helper: bool = False):
-    """Long-poll: returns as soon as a command for `device` arrives (or after `timeout` s with [])."""
+async def wait_commands(device: str, timeout: int = 25, helper: bool = False, since: int = -1, devices: int = -1):
+    """Long-poll: returns as soon as a command for `device` arrives (or after `timeout` s with []).
+    With `since` (the caller's sync position) it also returns when another device synced a change or `devices` (the
+    caller's devices revision) is out of date, as {"commands", "seq", "devices"}; apps then sync instead of polling."""
     db.q("UPDATE devices SET last_seen=?, helper=? WHERE id=?", (now(), int(helper), device))
-    ev = waiters.setdefault(device, asyncio.Event())
-    if not (cmds := take_commands(device)):
-        ev.clear()
+    global LOOP
+    LOOP = asyncio.get_running_loop()
+    ev = waiters[device] = asyncio.Event()      # the newest wait for a device is the one that gets woken
+    stale = lambda: since >= 0 and (current_seq() > since or (devices >= 0 and devices != rev["devices"]))
+    if not (cmds := take_commands(device)) and not stale():
         try:
             await asyncio.wait_for(ev.wait(), min(timeout, 50))
         except asyncio.TimeoutError:
             pass
         cmds = take_commands(device)
     db.q("UPDATE devices SET last_seen=? WHERE id=?", (now(), device))
-    return cmds
+    return {"commands": cmds, "seq": current_seq(), "devices": rev["devices"]} if since >= 0 else cmds
 
 
 # ---------------------------------------------------------------- sync (last-writer-wins documents)
@@ -367,6 +400,8 @@ def sync(s: SyncIn):
             applied += 1
         rows = c.execute("SELECT * FROM entities WHERE seq>? ORDER BY seq", (s.since,)).fetchall()
         top = c.execute("SELECT value FROM meta WHERE key='seq'").fetchone()
+    if applied:
+        notify_all(skip=s.device)
     return {
         "seq": int(top["value"]) if top else 0, "applied": applied,
         "changes": [{"kind": r["kind"], "key": r["key"], "value": json.loads(r["value"]) if r["value"] else None,

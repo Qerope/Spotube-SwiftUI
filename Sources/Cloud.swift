@@ -105,6 +105,7 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
     private var outbox: [Change] = Store.load([Change].self, "outbox") ?? []
     private var events: [PlayEvent] = Store.load([PlayEvent].self, "events") ?? []
     @ObservationIgnored private var since = UserDefaults.standard.integer(forKey: "cloud.since")
+    @ObservationIgnored private var devicesRev = -2      // the server's revision of the device list we last fetched
     @ObservationIgnored private var streamKey = UserDefaults.standard.string(forKey: "cloud.streamKey")
     @ObservationIgnored private var loops: [Task<Void, Never>] = []
     @ObservationIgnored private var syncing = false
@@ -163,11 +164,13 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
         start()
     }
 
+    /// The command long poll wakes this device when something changes, so this only refreshes who's online.
     private func mainLoop() async {
+        var lastSync = Date.distantPast
         while !Task.isCancelled {
             await hello()
-            await syncNow()
-            try? await Task.sleep(for: .seconds(status == .online ? 30 : 15))
+            if Date().timeIntervalSince(lastSync) > 600 || status != .online { await syncNow(); lastSync = Date() }
+            try? await Task.sleep(for: .seconds(status == .online ? 120 : 15))
         }
     }
 
@@ -180,8 +183,14 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
                 #else
                 let h = false
                 #endif
-                let cmds: [RemoteCommand] = try await send("GET", "/v1/commands/wait?device=\(deviceID)&helper=\(h)&timeout=25", Optional<Int>.none, timeout: 40)
-                cmds.forEach(handle)
+                struct Wait: Codable { var commands: [RemoteCommand]; var seq: Int; var devices: Int }
+                let w: Wait = try await send("GET", "/v1/commands/wait?device=\(deviceID)&helper=\(h)&timeout=25&since=\(since)&devices=\(devicesRev)", Optional<Int>.none, timeout: 40)
+                w.commands.forEach(handle)
+                if w.devices != devicesRev { devicesRev = w.devices; await hello() }
+                if w.seq > since {
+                    await syncNow()
+                    if since < w.seq { try? await Task.sleep(for: .seconds(10)) }   // sync failed: don't spin
+                }
             } catch {
                 if Task.isCancelled { return }
                 try? await Task.sleep(for: .seconds(10))
