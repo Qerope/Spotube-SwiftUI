@@ -1,7 +1,7 @@
 #!/bin/bash
-# Deploy the server to ubuntu@204.216.106.35:/opt/spotube and wire it into nginx (idempotent).
+# Deploy the server to the `qerope` ssh host (~/.ssh/config):/opt/spotube and wire it into nginx (idempotent).
 set -euo pipefail
-HOST=${HOST:-ubuntu@204.216.106.35}
+HOST=${HOST:-qerope}
 cd "$(dirname "$0")"
 rsync -az --delete --exclude data --exclude .env --exclude __pycache__ ./ "$HOST:/tmp/spotube-src/"
 V=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
