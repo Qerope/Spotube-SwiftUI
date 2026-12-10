@@ -139,7 +139,7 @@ struct RootView: View {
         #if os(macOS)
         @Bindable var router = router
         NavigationSplitView {
-            Sidebar().navigationSplitViewColumnWidth(min: 200, ideal: 240)
+            Sidebar().navigationSplitViewColumnWidth(min: 240, ideal: 250).toolbar(removing: router.showFull ? .sidebarToggle : nil)
         } detail: {
             NavigationStack(path: $router.macPath) {
                 Group {
@@ -209,7 +209,7 @@ struct Sidebar: View {
                             .contextMenu { CollectionMenu(c: c) }
                             .dropDestination(for: String.self) { ids, _ in dropTracks(ids, on: c) }
                     }
-                }.padding(.horizontal, 18).padding(.bottom, 12)
+                }.padding(.horizontal, 14).padding(.bottom, 12)
             }
             Rectangle().fill(LP.edge).frame(height: 1)
             HStack {
@@ -255,17 +255,17 @@ struct LySideRow: View {
     @State private var hover = false
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title).font(LP.serif(17, selected ? .semibold : .regular)).foregroundStyle(selected ? LP.ink : LP.ink2).lineLimit(1)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(title).font(LP.serif(17, selected ? .semibold : .regular)).foregroundStyle(selected ? LP.ink : LP.ink2).lineLimit(1).layoutPriority(1)
                 if let folio {
-                    Rectangle().stroke(LP.ink3, style: .init(lineWidth: 2, dash: [1, 4])).frame(height: 1).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
-                    Text(folio.formatted()).font(LP.display(14, .bold)).monospacedDigit().foregroundStyle(selected ? LP.accent : LP.ink2)
+                    LPLeaderDots().frame(minWidth: 8).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
+                    Text(folio.formatted()).font(LP.display(14, .bold)).monospacedDigit().fixedSize().foregroundStyle(selected ? LP.accent : LP.ink2)
                 } else { Spacer(minLength: 0) }
             }
             .frame(minHeight: 32).padding(.horizontal, 6).contentShape(Rectangle())
             .background(selected ? LP.accent.opacity(0.10) : hover ? LP.accent.opacity(0.05) : .clear)
             .overlay(alignment: .leading) { if selected { Rectangle().fill(LP.accent).frame(width: 2) } }
-        }.buttonStyle(.plain).onHover { hover = $0 }.accessibilityAddTraits(selected ? .isSelected : [])
+        }.buttonStyle(.lpPlain).onHover { hover = $0 }.accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

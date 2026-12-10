@@ -35,7 +35,7 @@ struct LySquareButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) { Image(systemName: icon).font(.system(size: size * 0.38, weight: .semibold)).foregroundStyle(LP.accentInk).frame(width: size, height: size).background(LP.accent) }
-            .buttonStyle(.plain).accessibilityLabel(label)
+            .buttonStyle(.lpPlain).accessibilityLabel(label)
     }
 }
 
@@ -61,3 +61,14 @@ extension LibrarySection {
 
 
 
+
+extension View {
+    /// A square hit target around a small icon: 44 pt on touch screens, 32 pt for the Mac's pointer.
+    func hit(_ side: CGFloat? = nil) -> some View {
+        #if os(iOS)
+        frame(minWidth: side ?? 44, minHeight: side ?? 44).contentShape(Rectangle())
+        #else
+        frame(minWidth: side ?? 32, minHeight: side ?? 32).contentShape(Rectangle())
+        #endif
+    }
+}

@@ -191,7 +191,7 @@ struct CollectionView: View {
     @ViewBuilder private var subtitleLink: some View {
         if let s = details?.subtitle ?? c.subtitle, !s.isEmpty {
             if let a = details?.artistId {
-                Button { router.open(Collection(id: a, title: s, subtitle: "Artist", kind: "artist")) } label: { Text(s).foregroundStyle(LP.accent) }.buttonStyle(.plain)
+                Button { router.open(Collection(id: a, title: s, subtitle: "Artist", kind: "artist")) } label: { Text(s).foregroundStyle(LP.accent) }.buttonStyle(.lpPlain)
             } else { Text(s).foregroundStyle(LP.ink2) }
         }
     }

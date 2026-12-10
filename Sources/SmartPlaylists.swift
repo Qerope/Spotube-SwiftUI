@@ -199,7 +199,7 @@ struct SmartPlaylistEditor: View {
                                     Button { name = t.0; rules = t.2; limited = t.2.limit != nil } label: {
                                         Label(t.0, systemImage: t.1).font(.callout.weight(.medium)).padding(.horizontal, 12).padding(.vertical, 8)
                                             .background(name == t.0 ? AnyShapeStyle(.tint.opacity(0.3)) : AnyShapeStyle(Color.white.opacity(0.08)), in: Capsule())
-                                    }.buttonStyle(.plain)
+                                    }.buttonStyle(.lpPlain)
                                 }
                             }.padding(.vertical, 2)
                         }
@@ -234,8 +234,8 @@ struct SmartPlaylistEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Text("Cancel").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lpFlat()
-                ToolbarItem(placement: .confirmationAction) { Button { save() } label: { Text(edit.playlist == nil ? "Create" : "Save").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }.lpFlat()
+                ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Text("Cancel").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.lpPlain) }.lpFlat()
+                ToolbarItem(placement: .confirmationAction) { Button { save() } label: { Text(edit.playlist == nil ? "Create" : "Save").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.lpPlain).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }.lpFlat()
             }
         }
         #if os(macOS)

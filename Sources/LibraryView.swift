@@ -28,12 +28,12 @@ struct LibraryView: View {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 LPIcon(s.lpIcon, size: 22).foregroundStyle(LP.accent).frame(width: 28).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
                                 Text(s.rawValue).font(LP.serif(21)).lineLimit(1).fixedSize()
-                                Rectangle().stroke(LP.ink3, style: .init(lineWidth: 2, dash: [1, 4])).frame(height: 1).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
-                                Text(count(s).formatted()).font(LP.display(17, .bold)).monospacedDigit().foregroundStyle(LP.ink2)
+                                LPLeaderDots().frame(minWidth: 12).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
+                                Text(count(s).formatted()).font(LP.display(17, .bold)).monospacedDigit().fixedSize().foregroundStyle(LP.ink2)
                                 LPIcon("chevron-right", size: 16).foregroundStyle(LP.ink3)
                             }
                             .frame(minHeight: 56).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.lpPlain)
                         Rectangle().fill(LP.line).frame(height: 1)
                     }
                 }.padding(.horizontal, Theme.gutter)
@@ -161,11 +161,11 @@ struct AddToPlaylistSheet: View {
                         dismiss()
                     } label: {
                         HStack { CollectionArt(c: lib.collection(p), size: 40); Text(p.name); Spacer(); Text("\(p.items.count)").foregroundStyle(.secondary) }
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.lpPlain)
                 }
             }
             .navigationTitle("Add \(tracks.count) Song\(tracks.count == 1 ? "" : "s")")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Text("Cancel").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lpFlat() }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Text("Cancel").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.lpPlain) }.lpFlat() }
         }
         #if os(macOS)
         .frame(minWidth: 380, minHeight: 420)

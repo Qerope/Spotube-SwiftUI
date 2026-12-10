@@ -201,7 +201,7 @@ struct ChannelChip: View {
                 Text(channel.name).font(LP.serif(14)).lineLimit(1).frame(width: 80)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.lpPlain)
     }
 }
 
@@ -267,7 +267,7 @@ private struct SubscriptionsSheet: View {
                 }
             }
             .navigationTitle("Subscriptions")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Text("Done").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lpFlat() }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Text("Done").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.lpPlain) }.lpFlat() }
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 480)
@@ -312,7 +312,7 @@ private struct GoogleSignInSheet: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Text("Done").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.plain) }.lpFlat() }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Text("Done").font(LP.serif(16, .semibold).smallCaps()).tracking(1).foregroundStyle(LP.accent).frame(minHeight: 44) }.buttonStyle(.lpPlain) }.lpFlat() }
             .onChange(of: auth.signedIn) { if auth.signedIn { dismiss() } }
         }
         #if os(macOS)
@@ -389,7 +389,7 @@ struct VideoPlayerScreen: View {
                     let c = YTChannel(id: v.channelId ?? hub.stream?.channelId ?? "", name: hub.stream?.channel ?? v.channel)
                     Button { if !c.id.isEmpty { channelPage = c } } label: {
                         Text(c.name).font(.headline).lineLimit(1)
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.lpPlain)
                     Spacer()
                     if !c.id.isEmpty {
                         Button(hub.isSubscribed(c.id) ? "Subscribed" : "Subscribe") { hub.toggleSubscription(hub.subs[c.id] ?? c) }

@@ -84,7 +84,7 @@ struct SettingsView: View {
                 if player.crossfade > 0 {
                     LabeledContent {
                         HStack {
-                            Slider(value: $player.crossfade, in: 1...12, step: 1)
+                            LPSlider(value: $player.crossfade, in: 1...12, step: 1).accessibilityLabel("Crossfade").accessibilityValue("\(Int(player.crossfade)) seconds")
                             Text("\(Int(player.crossfade)) s").monospacedDigit().foregroundStyle(.secondary).frame(width: 36, alignment: .trailing)
                         }
                     } label: { Text("Duration") }

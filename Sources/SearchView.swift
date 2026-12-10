@@ -63,7 +63,7 @@ struct SearchView: View {
                     Button { q = s } label: {
                         HStack(spacing: 12) { LPIcon("clock", size: 18).foregroundStyle(LP.ink2); Text(s).font(LP.serif(18)); Spacer() }
                             .frame(minHeight: 48).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.lpPlain)
                     Rectangle().fill(LP.line).frame(height: 1)
                 }
             }.padding(.horizontal, Theme.gutter)
@@ -74,7 +74,7 @@ struct SearchView: View {
                 Button { router.push(.library(s)) } label: {
                     HStack(spacing: 12) { LPIcon(s.lpIcon, size: 22).foregroundStyle(LP.accent).frame(width: 28); Text(s.rawValue).font(LP.serif(19)); Spacer(); LPIcon("chevron-right", size: 16).foregroundStyle(LP.ink3) }
                         .frame(minHeight: 52).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(.lpPlain)
                 Rectangle().fill(LP.line).frame(height: 1)
             }
         }.padding(.horizontal, Theme.gutter)

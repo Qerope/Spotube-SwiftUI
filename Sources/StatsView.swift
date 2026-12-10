@@ -75,11 +75,11 @@ struct StatsView: View {
                     Button { if let id = a.id { router.open(Collection(id: id, title: a.name, subtitle: "Artist", kind: "artist")) } } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text("\(i + 1)").font(LP.display(16, .bold)).foregroundStyle(LP.accent).frame(width: 22, alignment: .leading)
-                            Text(a.name).font(LP.serif(19)).lineLimit(1)
-                            Rectangle().stroke(LP.ink3, style: .init(lineWidth: 2, dash: [1, 4])).frame(height: 1).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
-                            Text("\(Int(a.minutes).formatted()) min").font(LP.display(15, .bold)).monospacedDigit().foregroundStyle(LP.ink2)
+                            Text(a.name).font(LP.serif(19)).lineLimit(1).layoutPriority(1)
+                            LPLeaderDots().frame(minWidth: 12).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
+                            Text("\(Int(a.minutes).formatted()) min").font(LP.display(15, .bold)).monospacedDigit().fixedSize().foregroundStyle(LP.ink2)
                         }.frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.lpPlain)
                 }
             }.padding(.horizontal, Theme.gutter)
         }

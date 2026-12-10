@@ -137,7 +137,7 @@ struct MenuBarPlayer: View {
                 }
                 Spacer()
                 if let t = p.current {
-                    Button { lib.toggleLike(t) } label: { Image(systemName: lib.isLiked(t) ? "heart.fill" : "heart") }.buttonStyle(.plain).foregroundStyle(.tint)
+                    Button { lib.toggleLike(t) } label: { Image(systemName: lib.isLiked(t) ? "heart.fill" : "heart") }.buttonStyle(.lpPlain).foregroundStyle(.tint)
                 }
             }
             SeekBar(compact: true)
@@ -147,7 +147,7 @@ struct MenuBarPlayer: View {
                 Button { p.toggle() } label: { Image(systemName: p.playing ? "pause.fill" : "play.fill").font(.title) }
                 Button { p.next() } label: { Image(systemName: "forward.fill") }
                 Button { p.cycleRepeat() } label: { Image(systemName: p.repeatMode == .one ? "repeat.1" : "repeat").foregroundStyle(p.repeatMode == .off ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint)) }
-            }.buttonStyle(.plain).font(.title3)
+            }.buttonStyle(.lpPlain).font(.title3)
             Divider()
             HStack {
                 Button("Open Lyd") { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
