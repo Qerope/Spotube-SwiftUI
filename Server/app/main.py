@@ -487,9 +487,17 @@ def searches(limit: int = 20):
 
 @app.get("/v1/stats", dependencies=[Depends(auth)])
 def stats(days: int = 30):
-    since = now() - days * 86400_000 if days > 0 else 0
+    return {"days": days, **listening(now() - days * 86400_000 if days > 0 else 0)}
+
+
+def listening(since, until=None, year=None):
+    """Totals and top lists for plays from `since` (ms) to `until`; with `year`, only plays in that year of the
+    listener's local time (each play keeps its own UTC offset)."""
     rows = db.q("""SELECT p.*, t.title, t.artist, t.album, t.art, t.duration AS tdur, t.extra FROM plays p
-      LEFT JOIN tracks t ON t.id=p.track_id WHERE p.started_at>=? ORDER BY p.started_at""", (since,))
+      LEFT JOIN tracks t ON t.id=p.track_id WHERE p.started_at>=? AND p.started_at<? ORDER BY p.started_at""",
+                (since, until or 2**62))
+    if year:
+        rows = [r for r in rows if time.gmtime((r["started_at"] or 0) / 1000 + (r["tz_offset"] or 0)).tm_year == year]
     tracks, artists, albums = defaultdict(lambda: [0, 0.0]), defaultdict(lambda: [0, 0.0]), defaultdict(lambda: [0, 0.0])
     meta, art_of, by_hour, by_day, by_device, by_weekday = {}, {}, [0.0] * 24, Counter(), Counter(), [0.0] * 7
     total, skips = 0.0, 0
@@ -520,7 +528,7 @@ def stats(days: int = 30):
     names = {r["id"]: r["name"] for r in db.q("SELECT id, name FROM devices")}
     top = lambda d, n: sorted(d.items(), key=lambda kv: (-kv[1][1], -kv[1][0]))[:n]
     return {
-        "days": days, "minutes": round(total, 1), "plays": len(rows), "uniqueTracks": len(tracks), "uniqueArtists": len(artists),
+        "minutes": round(total, 1), "plays": len(rows), "uniqueTracks": len(tracks), "uniqueArtists": len(artists),
         "skipRate": round(skips / len(rows), 3) if rows else 0,
         "topTracks": [{"track": track_row({**dict(meta[k]), "id": k, "duration": meta[k]["tdur"]}), "plays": v[0], "minutes": round(v[1], 1)}
                       for k, v in top(tracks, 50)],
@@ -973,6 +981,79 @@ def dashboard_data() -> dict:
     }
 
 
+def recap_data(year):
+    """A year in music: listening() for the year plus months, busiest day, longest daily streak and firsts."""
+    since = int(time.mktime((year, 1, 1, 0, 0, 0, 0, 0, 0)) - time.timezone - 86400) * 1000   # a day either side: plays carry their own offset
+    until = since + (366 + 2) * 86400_000
+    d = listening(since, until, year)
+    months = [0.0] * 12
+    for x in d["byDay"]:
+        months[int(x["day"][5:7]) - 1] += x["minutes"]
+    days = sorted(x["day"] for x in d["byDay"] if x["minutes"] > 0)
+    streak = best = 0
+    prev = None
+    for day in days:
+        t = time.mktime(time.strptime(day, "%Y-%m-%d"))
+        streak = streak + 1 if prev is not None and round((t - prev) / 86400) == 1 else 1
+        best, prev = max(best, streak), t
+    busiest = max(d["byDay"], key=lambda x: x["minutes"], default=None)
+    return {**d, "year": year, "byMonth": [round(m, 1) for m in months], "busiestDay": busiest, "daysListened": len(days),
+            "streak": best, "topHour": max(range(24), key=lambda h: d["byHour"][h]) if d["plays"] else None}
+
+
+def recap_years():
+    """Years with plays, newest first (by UTC; fine at a year's edge since the page just lists them)."""
+    return [int(r["y"]) for r in db.q("SELECT DISTINCT strftime('%Y', started_at / 1000, 'unixepoch') y FROM plays WHERE started_at > 0 ORDER BY y DESC")]
+
+
+@app.get("/v1/recap", dependencies=[Depends(auth)])
+def recap_json(year: int = 0):
+    return recap_data(year or time.gmtime().tm_year)
+
+
+@app.get("/recap", response_class=HTMLResponse)
+def recap(request: Request, year: int = 0):
+    if not request.headers.get("x-pyd-user"):
+        return HTMLResponse("Not signed in", status_code=401)
+    years = recap_years()
+    year = year if 2000 <= year <= 2100 else (years[0] if years else time.gmtime().tm_year)
+    d = recap_data(year)
+    hrs = lambda m: f"{m / 60:,.0f}" if m >= 600 else f"{m / 60:,.1f}"
+    rows = lambda items, f: "".join(f(i, x) for i, x in enumerate(items, 1)) or "<tr><td class=muted colspan=9>No plays this year</td></tr>"
+    song_rows = rows(d["topTracks"][:10], lambda i, x: f"<tr><td class='muted num'>{i}</td><td>{_e(x['track'].get('title'))}"
+                     f"<div class=muted>{_e(x['track'].get('artist'))}</div></td><td class='r num'>{x['plays']}</td></tr>")
+    artist_rows = rows(d["topArtists"][:10], lambda i, x: f"<tr><td class='muted num'>{i}</td><td>{_e(x['name'])}</td>"
+                       f"<td class='r num'>{hrs(x['minutes'])} h</td></tr>")
+    album_rows = rows(d["topAlbums"][:10], lambda i, x: f"<tr><td class='muted num'>{i}</td><td>{_e(x['title'])}<div class=muted>{_e(x['artist'])}</div></td>"
+                      f"<td class='r num'>{x['plays']}</td></tr>")
+    top = max(d["byMonth"]) or 1
+    month_rows = "".join(f"<tr><td class=nw>{time.strftime('%B', (2000, m + 1, 1, 0, 0, 0, 0, 1, 0))}</td><td class=bar>"
+                         f"<div class=progress role=progressbar aria-valuenow={round(100 * v / top)} aria-valuemin=0 aria-valuemax=100>"
+                         f"<i style='width:{round(100 * v / top)}%'></i></div></td><td class='r num'>{hrs(v)} h</td></tr>"
+                         for m, v in enumerate(d["byMonth"]))
+    nav = "".join(f"<a href='?year={y}'{' aria-current=page' if y == year else ''}>{y}</a>" for y in years)
+    b = d["busiestDay"]
+    busy = time.strftime("%-d %B", time.strptime(b["day"], "%Y-%m-%d")) if b else "–"
+    sec = lambda n, label: f"<div class=sh><span class=no>{n:02d}</span><span class=label>{label}</span></div>"
+    hour = f"{d['topHour']:02d}:00" if d["topHour"] is not None else "–"
+    return f"""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>{year} in music · Lyd</title>{_FAVICON}<style>{_LP_CSS}{_LYD_CSS}
+.years a {{ margin-right: 16px; }} .years a[aria-current] {{ color: var(--ink); text-decoration: none; font-weight: 600; }}
+td.bar {{ width: 60%; vertical-align: middle; }} td.bar .progress {{ margin: 0; }}</style></head><body>
+<header class=nav><div class=wrap><a class=brand href="dashboard"><span class=mark>{_MARK}</span>Lyd</a><span class="years num">{nav}</span></div></header>
+<main class=wrap>
+<h1 class="title">{year} in music</h1>
+<div class=stats>
+ <div class="stat key"><span class=label>Listened</span><div class=big>{hrs(d["minutes"])} <small class=muted>hours</small></div><div class=delta>{d["plays"]:,} plays · {d["daysListened"]} days</div></div>
+ <div class=stat><span class=label>Songs</span><div class=big>{d["uniqueTracks"]:,}</div><div class=delta>by {d["uniqueArtists"]:,} artists · {round(100 * d["skipRate"])}% skipped</div></div>
+ <div class=stat><span class=label>Longest streak</span><div class=big>{d["streak"]} <small class=muted>days</small></div><div class=delta>most often at {hour}</div></div>
+ <div class=stat><span class=label>Busiest day</span><div class=big>{busy}</div><div class=delta>{hrs(b["minutes"]) if b else 0} hours</div></div>
+</div>
+<div class=two><div>{sec(1, "Top songs")}<table class=table>{song_rows}</table></div><div>{sec(2, "Top artists")}<table class=table>{artist_rows}</table></div></div>
+<div class=two><div>{sec(3, "Top albums")}<table class=table>{album_rows}</table></div><div>{sec(4, "By month")}<table class=table>{month_rows}</table></div></div>
+</main></body></html>"""
+
+
 @app.get("/v1/dashboard", dependencies=[Depends(auth)])
 def dashboard_json():
     return dashboard_data()
@@ -1047,7 +1128,7 @@ def dashboard(request: Request):
     sec = lambda n, label: f"<div class=sh><span class=no>{n:02d}</span><span class=label>{label}</span></div>"
     return f"""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <meta http-equiv=refresh content=20><title>Lyd Server</title>{_FAVICON}<style>{_LP_CSS}{_LYD_CSS}</style></head><body>
-<header class=nav><div class=wrap><span class=brand><span class=mark>{_MARK}</span>Lyd</span><span class="muted num">{_e(VERSION)} · up {up // 86400}d {up % 86400 // 3600}h {up % 3600 // 60}m · yt-dlp {_e(y["ytdlp"])}</span></div></header>
+<header class=nav><div class=wrap><span class=brand><span class=mark>{_MARK}</span>Lyd</span><a href="/lyd/recap">Year in music</a><span class="muted num">{_e(VERSION)} · up {up // 86400}d {up % 86400 // 3600}h {up % 3600 // 60}m · yt-dlp {_e(y["ytdlp"])}</span></div></header>
 <main class=wrap>
 <h1 class=title>Server</h1>
 <div class=stats>

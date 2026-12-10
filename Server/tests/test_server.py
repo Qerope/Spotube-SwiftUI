@@ -91,6 +91,24 @@ today = main.dashboard_data()["sources"][0]
 assert today["cache"] >= 2 and today["live"] >= 1 and today["failed"] >= 1, today
 assert "Where songs came from" in c.get("/dashboard", headers={"x-pyd-user": "me"}).text
 
+# year in music: plays count in the year of the listener's local time; streaks, months, busiest day
+import calendar
+ms = lambda y, mo, d, h=12: calendar.timegm((y, mo, d, h, 0, 0)) * 1000
+main.db.q("INSERT INTO tracks(id,title,artist,album) VALUES('r1','Song A','Ann, Bo','Alb'),('r2','Song B','Cy','Alb2')")
+for i, (t, at, tz) in enumerate([("r1", ms(2024, 3, 1), 0), ("r1", ms(2024, 3, 2), 0), ("r1", ms(2024, 3, 3), 0), ("r2", ms(2024, 7, 9), 0),
+                                 ("r2", ms(2024, 12, 31, 23), 3600), ("r2", ms(2023, 12, 31, 23), 3600)]):
+    main.db.q("INSERT INTO plays(uid,track_id,device_id,started_at,listened,tz_offset) VALUES(?,?,?,?,?,?)", (f"y{i}", t, "d", at, 600, tz))
+y = main.recap_data(2024)
+assert y["plays"] == 5 and y["streak"] == 3 and y["byMonth"][:3] == [10, 0, 30] and y["byMonth"][6] == 10 and y["daysListened"] == 5, y["byMonth"]
+assert y["topTracks"][0]["track"]["title"] == "Song A" and y["topArtists"][0]["name"] == "Ann"
+assert main.recap_data(2025)["plays"] == 1 and main.recap_data(2023)["plays"] == 0   # 23:00 UTC + 1 h is the next year
+assert c.get("/recap?year=2024").status_code == 401
+r = c.get("/recap?year=2024", headers={"x-pyd-user": "me"})
+assert r.status_code == 200 and "2024 in music" in r.text and "Song A" in r.text and "?year=2023" in r.text, r.text[:300]
+assert c.get("/v1/recap?year=2024", headers=A).json()["streak"] == 3
+assert c.get("/v1/stats?days=0", headers=A).json()["days"] == 0
+assert "/lyd/recap" in c.get("/dashboard", headers={"x-pyd-user": "me"}).text
+
 # the cookies file's sign-in: its earliest sign-in cookie, ignoring session and unrelated cookies
 assert main.cookies_expire() is None
 main.COOKIES.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1900000000\tLOGIN_INFO\tx\n"
