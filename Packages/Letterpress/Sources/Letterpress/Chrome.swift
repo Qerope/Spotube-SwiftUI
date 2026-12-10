@@ -58,7 +58,7 @@ public struct LPBackButton: View {
     public init() {}
     public var body: some View {
         Button { dismiss() } label: { LPIcon("chevron-left", size: 22).frame(width: 44, height: 44).contentShape(Rectangle()) }
-            .buttonStyle(.plain).accessibilityLabel("Back")
+            .buttonStyle(.lpPlain).accessibilityLabel("Back")
     }
 }
 
@@ -196,7 +196,7 @@ public struct LPTabBar<T: Hashable>: View {
                         .foregroundStyle(on ? LP.accent : LP.ink2).frame(maxWidth: .infinity, minHeight: 56).padding(.top, 4)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : []).accessibilityLabel(it.title)
+                    .buttonStyle(.lpPlain).accessibilityAddTraits(on ? .isSelected : []).accessibilityLabel(it.title)
                 }
             }
         }.background(LP.surface.ignoresSafeArea(edges: .bottom))
@@ -218,7 +218,7 @@ public struct LPFilterField: View {
                 .textInputAutocapitalization(.never).submitLabel(.search)
                 #endif
                 .autocorrectionDisabled()
-            if !text.isEmpty { Button { text = "" } label: { LPIcon("close", size: 16).frame(width: 44, height: 44).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Clear") }
+            if !text.isEmpty { Button { text = "" } label: { LPIcon("close", size: 16).frame(width: 44, height: 44).contentShape(Rectangle()) }.buttonStyle(.lpPlain).accessibilityLabel("Clear") }
         }
         .padding(.leading, 12).frame(minHeight: 44).background(LP.surface).overlay(Rectangle().strokeBorder(LP.edge, lineWidth: 1))
     }
@@ -236,7 +236,7 @@ public struct LPChoiceChips<T: Hashable>: View {
                     Button { selection = options[i].0 } label: {
                         Text(options[i].1).font(LP.serif(15, .semibold).smallCaps()).tracking(1).foregroundStyle(on ? LP.accentInk : LP.ink)
                             .padding(.horizontal, 14).frame(minHeight: 44).background(on ? LP.accent : .clear).overlay(Rectangle().strokeBorder(on ? LP.accent : LP.edge, lineWidth: 1))
-                    }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                    }.buttonStyle(.lpPlain).accessibilityAddTraits(on ? .isSelected : [])
                 }
             }.padding(.horizontal, LP.gutter)
         }

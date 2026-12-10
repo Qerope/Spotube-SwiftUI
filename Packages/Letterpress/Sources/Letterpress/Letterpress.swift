@@ -444,6 +444,18 @@ public struct LPSkeleton: View {
 
 /// Square, 1pt-corner buttons: .primary is the accent fill, .plain a hairline frame, .quiet a soft one.
 /// Hover wash, keyboard focus ring, ControlSize heights and Dynamic Type scaling are built in.
+/// A plain button whose whole frame takes clicks and taps. SwiftUI's `.plain` only hit-tests the label's drawn pixels,
+/// so a thin line icon or a short word in a big frame is hard to hit. Dims while pressed.
+public struct LPPlainButtonStyle: ButtonStyle {
+    public init() {}
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label.contentShape(Rectangle()).opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+extension ButtonStyle where Self == LPPlainButtonStyle {
+    public static var lpPlain: LPPlainButtonStyle { .init() }
+}
+
 public struct LPButtonStyle: ButtonStyle {
     public enum Kind { case primary, plain, quiet, danger }
     let kind: Kind
@@ -656,7 +668,7 @@ public struct LPCheckStyle: ToggleStyle {
                 }.animation(.easeOut(duration: 0.26), value: c.isOn)
                 c.label.font(LP.serif(17)).foregroundStyle(LP.ink)
             }.frame(minHeight: 28)
-        }.buttonStyle(.plain).accessibilityAddTraits(.isToggle)
+        }.buttonStyle(.lpPlain).accessibilityAddTraits(.isToggle)
     }
 }
 
@@ -672,7 +684,7 @@ public struct LPSwitchStyle: ToggleStyle {
                 }.frame(width: 44, height: 24).animation(LP.spring, value: c.isOn)
                 c.label.font(LP.serif(17)).foregroundStyle(LP.ink)
             }.frame(minHeight: 28)
-        }.buttonStyle(.plain).accessibilityAddTraits(.isToggle)
+        }.buttonStyle(.lpPlain).accessibilityAddTraits(.isToggle)
     }
 }
 extension ToggleStyle where Self == LPCheckStyle { public static var lpCheck: LPCheckStyle { .init() } }
@@ -696,7 +708,7 @@ public struct LPRadioGroup<T: Hashable>: View {
                         }.frame(width: 24, height: 24)
                         Text(options[i].1).font(LP.serif(17)).foregroundStyle(LP.ink)
                     }.frame(minHeight: 28)
-                }.buttonStyle(.plain).accessibilityAddTraits(on ? [.isSelected] : [])
+                }.buttonStyle(.lpPlain).accessibilityAddTraits(on ? [.isSelected] : [])
             }
         }
     }
@@ -711,11 +723,11 @@ public struct LPSegmented<T: Hashable>: View {
             ForEach(options.indices, id: \.self) { i in
                 let on = options[i].0 == selection
                 Button { selection = options[i].0; LP.haptic(.select) } label: {
-                    Text(options[i].1).font(LP.serif(15, .semibold).smallCaps()).tracking(1.1).foregroundStyle(on ? LP.accentInk : LP.ink2).padding(.horizontal, 16).frame(minHeight: 36).background(on ? LP.accent : .clear)
-                }.buttonStyle(.plain).accessibilityAddTraits(on ? [.isSelected] : [])
+                    Text(options[i].1).font(LP.serif(15, .semibold).smallCaps()).tracking(1.1).foregroundStyle(on ? LP.accentInk : LP.ink2).padding(.horizontal, 16).frame(minHeight: 36).background(on ? LP.accent : .clear, ignoresSafeAreaEdges: [])
+                }.buttonStyle(.lpPlain).accessibilityAddTraits(on ? [.isSelected] : [])
                 if i < options.count - 1 { Rectangle().fill(LP.edge).frame(width: 1) }
             }
-        }.background(LP.surface).overlay(Rectangle().strokeBorder(LP.edge, lineWidth: 1)).fixedSize()
+        }.background(LP.surface, ignoresSafeAreaEdges: []).overlay(Rectangle().strokeBorder(LP.edge, lineWidth: 1)).fixedSize()
     }
 }
 
@@ -727,7 +739,7 @@ public struct LPChip: View {
         Button { on.toggle(); LP.haptic(.select) } label: {
             Text(title).font(LP.serif(15)).foregroundStyle(on ? LP.accent : LP.ink).padding(.horizontal, 14).frame(minHeight: 32)
                 .background(on ? LP.accent.opacity(0.12) : .clear, in: Capsule()).overlay(Capsule().strokeBorder(on ? LP.accent : LP.edge, lineWidth: 1))
-        }.buttonStyle(.plain).accessibilityAddTraits(on ? [.isSelected] : [])
+        }.buttonStyle(.lpPlain).accessibilityAddTraits(on ? [.isSelected] : [])
     }
 }
 
@@ -742,7 +754,7 @@ public struct LPStepper: View {
             Text("\(value)").font(LP.display(18, .bold)).monospacedDigit().frame(width: 64)
             Rectangle().fill(LP.line).frame(width: 1)
             Button { value = min(range.upperBound, value + 1); LP.haptic(.tap) } label: { Text("+").font(LP.serif(22)).frame(width: 38, height: 36) }.disabled(value >= range.upperBound)
-        }.buttonStyle(.plain).foregroundStyle(LP.ink2).background(LP.surface).overlay(Rectangle().strokeBorder(LP.edge, lineWidth: 1)).fixedSize()
+        }.buttonStyle(.lpPlain).foregroundStyle(LP.ink2).background(LP.surface).overlay(Rectangle().strokeBorder(LP.edge, lineWidth: 1)).fixedSize()
         .accessibilityElement().accessibilityValue("\(value)").accessibilityAdjustableAction { d in value = d == .increment ? min(range.upperBound, value + 1) : max(range.lowerBound, value - 1) }
     }
 }
@@ -788,7 +800,7 @@ public struct LPPasswordField: View {
             LPLabel(title)
             HStack {
                 Group { if reveal { TextField("", text: $text) } else { SecureField("", text: $text) } }.textFieldStyle(.plain).font(LP.serif(17))
-                Button { reveal.toggle() } label: { LPIcon(reveal ? "eye-off" : "eye") }.buttonStyle(.plain).accessibilityLabel(reveal ? "Hide password" : "Show password")
+                Button { reveal.toggle() } label: { LPIcon(reveal ? "eye-off" : "eye") }.buttonStyle(.lpPlain).accessibilityLabel(reveal ? "Hide password" : "Show password")
             }.padding(.horizontal, LP.s3).frame(minHeight: 38).background(LP.surface).overlay(Rectangle().strokeBorder(LP.edge, lineWidth: 1))
             HStack(spacing: LP.s3) { LPMeasure(Double(strength) / 4); Text(["", "Weak", "Fair", "Good", "Strong"][strength]).font(LP.serif(14).smallCaps()).foregroundStyle(LP.ink2).frame(width: 60, alignment: .trailing) }
         }
@@ -813,7 +825,7 @@ public struct LPCombobox: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if matches.isEmpty { Text("No match").font(LP.serif(17).italic()).foregroundStyle(LP.ink3).padding(LP.s3) }
                     ForEach(matches.prefix(6), id: \.self) { m in
-                        Button { text = m; open = false } label: { Text(m).font(LP.serif(17)).foregroundStyle(LP.ink).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, LP.s3).frame(minHeight: 38) }.buttonStyle(.plain)
+                        Button { text = m; open = false } label: { Text(m).font(LP.serif(17)).foregroundStyle(LP.ink).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, LP.s3).frame(minHeight: 38) }.buttonStyle(.lpPlain)
                     }
                 }.background(LP.surface).overlay(Rectangle().strokeBorder(LP.edge, lineWidth: 1))
             }
@@ -853,11 +865,11 @@ public struct LPFileTray: View {
                 VStack(spacing: LP.s2) { LPIcon("upload", size: 24); Text("Drop files here or choose").font(LP.serif(17)) }.foregroundStyle(LP.ink2).frame(maxWidth: .infinity).padding(.vertical, LP.s6)
                     .overlay(Rectangle().strokeBorder(over ? LP.accent : LP.edge, lineWidth: 1)).padding(2).overlay(Rectangle().strokeBorder(over ? LP.accent : LP.edge, lineWidth: 1))
                     .background(over ? LP.accent.opacity(0.1) : .clear)
-            }.buttonStyle(.plain)
+            }.buttonStyle(.lpPlain)
             .dropDestination(for: URL.self) { urls, _ in files += urls; return true } isTargeted: { over = $0 }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { if case .success(let u) = $0 { files += u } }
             ForEach(files, id: \.self) { f in
-                HStack { Text(f.lastPathComponent).font(LP.serif(17)).lineLimit(1); Spacer(); Button { files.removeAll { $0 == f } } label: { LPIcon("close", size: 16) }.buttonStyle(.plain).accessibilityLabel("Remove") }
+                HStack { Text(f.lastPathComponent).font(LP.serif(17)).lineLimit(1); Spacer(); Button { files.removeAll { $0 == f } } label: { LPIcon("close", size: 16) }.buttonStyle(.lpPlain).accessibilityLabel("Remove") }
                     .frame(minHeight: 40).overlay(alignment: .bottom) { Rectangle().fill(LP.line).frame(height: 1) }
             }
         }
@@ -888,18 +900,18 @@ public struct LPTable<Row: Identifiable>: View {
     public var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: LP.s3) {
-                Button { selection = selection.count == rows.count ? [] : Set(rows.map(\.id)) } label: { Image(systemName: selection.isEmpty ? "square" : selection.count == rows.count ? "checkmark.square.fill" : "minus.square.fill").foregroundStyle(selection.isEmpty ? LP.edge : LP.accent) }.buttonStyle(.plain).frame(width: 28).accessibilityLabel("Select all")
+                Button { selection = selection.count == rows.count ? [] : Set(rows.map(\.id)) } label: { Image(systemName: selection.isEmpty ? "square" : selection.count == rows.count ? "checkmark.square.fill" : "minus.square.fill").foregroundStyle(selection.isEmpty ? LP.edge : LP.accent) }.buttonStyle(.lpPlain).frame(width: 28).accessibilityLabel("Select all")
                 ForEach(columns.indices, id: \.self) { i in
                     Button { if sortIndex == i { ascending.toggle() } else { sortIndex = i; ascending = true } } label: {
                         HStack(spacing: 6) { LPLabel(columns[i].title); if sortIndex == i { Image(systemName: ascending ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(LP.accent) } }
                             .frame(maxWidth: .infinity, alignment: columns[i].alignment)
-                    }.buttonStyle(.plain).accessibilityAddTraits(sortIndex == i ? .isSelected : [])
+                    }.buttonStyle(.lpPlain).accessibilityAddTraits(sortIndex == i ? .isSelected : [])
                 }
             }.padding(.bottom, 10).overlay(alignment: .bottom) { Rectangle().fill(LP.ink).frame(height: 2) }
             ForEach(sorted) { row in
                 let on = selection.contains(row.id)
                 HStack(spacing: LP.s3) {
-                    Button { if on { selection.remove(row.id) } else { selection.insert(row.id) }; LP.haptic(.select) } label: { Image(systemName: on ? "checkmark.square.fill" : "square").foregroundStyle(on ? LP.accent : LP.edge) }.buttonStyle(.plain).frame(width: 28).accessibilityLabel("Select row")
+                    Button { if on { selection.remove(row.id) } else { selection.insert(row.id) }; LP.haptic(.select) } label: { Image(systemName: on ? "checkmark.square.fill" : "square").foregroundStyle(on ? LP.accent : LP.edge) }.buttonStyle(.lpPlain).frame(width: 28).accessibilityLabel("Select row")
                     ForEach(columns.indices, id: \.self) { i in
                         Text(columns[i].value(row)).font(LP.serif(17)).monospacedDigit().foregroundStyle(LP.ink).frame(maxWidth: .infinity, alignment: columns[i].alignment)
                     }
@@ -912,14 +924,71 @@ public struct LPTable<Row: Identifiable>: View {
 }
 
 /// Dotted leaders between a name and a figure, as in a table of contents.
+/// Ruled slider: a hairline, an accent rule up to the value and a diamond knob. Drag or click anywhere on it; arrow keys
+/// and VoiceOver step it. 28 pt tall, so the whole strip is the hit area.
+public struct LPSlider: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>; let step: Double?
+    @State private var dragging = false
+    @FocusState private var focused: Bool
+    public init<V: BinaryFloatingPoint>(value: Binding<V>, in range: ClosedRange<V> = 0...1, step: V? = nil) {
+        _value = Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = V($0) })
+        self.range = Double(range.lowerBound)...Double(range.upperBound); self.step = step.map { Double($0) }
+    }
+    private var span: Double { max(range.upperBound - range.lowerBound, .ulpOfOne) }
+    private func set(_ v: Double) {
+        var v = min(max(v, range.lowerBound), range.upperBound)
+        if let step, step > 0 { v = range.lowerBound + ((v - range.lowerBound) / step).rounded() * step }
+        value = min(v, range.upperBound)
+    }
+    private func nudge(_ up: Bool) { set(value + (up ? 1 : -1) * (step ?? span / 20)) }
+    public var body: some View {
+        GeometryReader { g in
+            let x = g.size.width * (min(max(value, range.lowerBound), range.upperBound) - range.lowerBound) / span
+            let k: CGFloat = dragging ? 13 : 9
+            ZStack(alignment: .leading) {
+                Rectangle().fill(LP.ink3).frame(height: 1)
+                Rectangle().fill(LP.accent).frame(width: max(0, x), height: 2)
+                Rectangle().fill(LP.accent).frame(width: k, height: k).rotationEffect(.degrees(45)).offset(x: x - k / 2)
+                    .overlay { if focused { Rectangle().strokeBorder(LP.accent, lineWidth: 1).frame(width: k + 8, height: k + 8).rotationEffect(.degrees(45)).offset(x: x - k / 2) } }
+            }
+            .frame(maxHeight: .infinity, alignment: .center)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { dragging = true; set(range.lowerBound + Double($0.location.x / max(g.size.width, 1)) * span) }
+                .onEnded { _ in dragging = false })
+            .animation(LP.ease, value: dragging)
+        }
+        .frame(height: 28)
+        .focusable(interactions: .activate).focused($focused).focusEffectDisabled()
+        .onKeyPress(.leftArrow) { nudge(false); return .handled }
+        .onKeyPress(.rightArrow) { nudge(true); return .handled }
+        .accessibilityElement().accessibilityValue("\(Int(((value - range.lowerBound) / span * 100).rounded())) percent")
+        .accessibilityAdjustableAction { nudge($0 == .increment) }
+    }
+}
+
+/// The dotted leader between a name and its value: round dots on a fixed 5 pt step, laid from the value side, so every row
+/// has the same density and the same gap before the value. Greedy in width, 2 pt tall.
+public struct LPLeaderDots: View {
+    public init() {}
+    public var body: some View {
+        Canvas { c, size in
+            var x = size.width - 1
+            while x >= 1 { c.fill(Path(ellipseIn: CGRect(x: x - 1, y: size.height / 2 - 1, width: 2, height: 2)), with: .color(LP.ink3)); x -= 5 }
+        }
+        .frame(maxWidth: .infinity).frame(height: 2).accessibilityHidden(true)
+    }
+}
+
 public struct LPLeader: View {
     let name: String; let value: String
     public init(_ name: String, _ value: String) { self.name = name; self.value = value }
     public var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(name).font(LP.serif(17))
-            Rectangle().stroke(LP.ink3, style: .init(lineWidth: 2, dash: [1, 4])).frame(height: 1).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
-            Text(value).font(LP.serif(17)).monospacedDigit()
+            Text(name).font(LP.serif(17)).lineLimit(1).layoutPriority(1)
+            LPLeaderDots().frame(minWidth: 12).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
+            Text(value).font(LP.serif(17)).monospacedDigit().fixedSize()
         }.padding(.vertical, 4).accessibilityElement(children: .combine)
     }
 }
@@ -1067,7 +1136,7 @@ public struct LPTabs<T: Hashable>: View {
                 Button { selection = tabs[i].0; LP.haptic(.select) } label: {
                     Text(tabs[i].1).font(LP.serif(15, .semibold).smallCaps()).tracking(1.4).foregroundStyle(on ? LP.ink : LP.ink2).frame(minHeight: 44)
                         .overlay(alignment: .bottom) { Rectangle().fill(on ? LP.accent : .clear).frame(height: 2) }
-                }.buttonStyle(.plain).accessibilityAddTraits(on ? [.isSelected] : [])
+                }.buttonStyle(.lpPlain).accessibilityAddTraits(on ? [.isSelected] : [])
             }
             Spacer(minLength: 0)
         }.overlay(alignment: .bottom) { Rectangle().fill(LP.line).frame(height: 1) }
@@ -1100,7 +1169,7 @@ public struct LPAccordion<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(LP.ease) { open.toggle() } } label: {
                 HStack { Text(title).font(LP.display(19, .bold)); Spacer(); Text(open ? "−" : "+").font(LP.serif(26)).foregroundStyle(LP.accent) }.frame(minHeight: 56).foregroundStyle(LP.ink)
-            }.buttonStyle(.plain)
+            }.buttonStyle(.lpPlain)
             if open { content.font(LP.serif(17)).foregroundStyle(LP.ink2).padding(.bottom, LP.s4).transition(.opacity) }
         }.overlay(alignment: .top) { Rectangle().fill(LP.line).frame(height: 1) }.accessibilityElement(children: .contain)
     }
@@ -1165,8 +1234,8 @@ private struct ToastView: View {
     var body: some View {
         HStack(spacing: LP.s4) {
             Text(t.message).font(LP.serif(16)).foregroundStyle(LP.paper)
-            if let a = t.action { Button(a) { t.handler?(); toaster.dismiss(t.id) }.buttonStyle(.plain).font(LP.serif(12, .bold)).tracking(1.6).textCase(.uppercase).underline().foregroundStyle(LP.paper) }
-            Button { toaster.dismiss(t.id) } label: { LPIcon("close", size: 14).foregroundStyle(LP.paper) }.buttonStyle(.plain).accessibilityLabel("Dismiss")
+            if let a = t.action { Button(a) { t.handler?(); toaster.dismiss(t.id) }.buttonStyle(.lpPlain).font(LP.serif(12, .bold)).tracking(1.6).textCase(.uppercase).underline().foregroundStyle(LP.paper) }
+            Button { toaster.dismiss(t.id) } label: { LPIcon("close", size: 14).foregroundStyle(LP.paper) }.buttonStyle(.lpPlain).accessibilityLabel("Dismiss")
         }
         .padding(.leading, 18).padding(.trailing, 12).padding(.vertical, 13).frame(minWidth: 260, alignment: .leading).background(LP.ink)
         .overlay(alignment: .bottomLeading) { Rectangle().fill(LP.paper.opacity(0.75)).frame(height: 2).scaleEffect(x: drained ? 0 : 1, anchor: .leading) }
@@ -1193,7 +1262,7 @@ public struct LPDrawer<Drawer: View>: ViewModifier {
                 if isPresented {
                     LP.ink.opacity(0.4).ignoresSafeArea().onTapGesture { withAnimation(LP.ease) { isPresented = false } }.transition(.opacity)
                     VStack(alignment: .leading, spacing: 0) {
-                        HStack { Text(title).font(LP.display(22, .bold)); Spacer(); Button { withAnimation(LP.ease) { isPresented = false } } label: { LPIcon("close") }.buttonStyle(.plain).accessibilityLabel("Close") }.padding(LP.s5)
+                        HStack { Text(title).font(LP.display(22, .bold)); Spacer(); Button { withAnimation(LP.ease) { isPresented = false } } label: { LPIcon("close") }.buttonStyle(.lpPlain).accessibilityLabel("Close") }.padding(LP.s5)
                             .overlay(alignment: .bottom) { Rectangle().fill(LP.line).frame(height: 1) }
                         ScrollView { drawer.padding(LP.s5).frame(maxWidth: .infinity, alignment: .leading) }
                     }
@@ -1231,7 +1300,7 @@ public struct LPCommandPalette: ViewModifier {
                                 Button { isPresented = false; c.run() } label: {
                                     HStack(spacing: LP.s3) { LPIcon(c.icon); Text(c.title).font(LP.serif(17)); Spacer() }.frame(minHeight: 46).padding(.horizontal, LP.s3)
                                         .background(i == index ? LP.accent.opacity(0.1) : .clear).overlay(alignment: .leading) { if i == index { Rectangle().fill(LP.accent).frame(width: 3) } }
-                                }.buttonStyle(.plain).foregroundStyle(LP.ink)
+                                }.buttonStyle(.lpPlain).foregroundStyle(LP.ink)
                             }
                             if results.isEmpty { Text("No results").font(LP.serif(17).italic()).foregroundStyle(LP.ink3).frame(maxWidth: .infinity).padding(LP.s6) }
                         }.padding(LP.s3) }.frame(maxHeight: 340)
@@ -1340,9 +1409,9 @@ public struct LPLedgerRow: View {
     public init(_ name: String, folio: Int, selected: Bool = false) { self.name = name; self.folio = folio; self.selected = selected }
     public var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(name).font(LP.serif(17, selected ? .semibold : .regular)).foregroundStyle(selected ? LP.ink : LP.ink2)
-            Rectangle().stroke(LP.ink3, style: .init(lineWidth: 2, dash: [1, 4])).frame(height: 1).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
-            Text("\(folio)").font(LP.display(15, .bold)).monospacedDigit().foregroundStyle(selected ? LP.accent : LP.ink2)
+            Text(name).font(LP.serif(17, selected ? .semibold : .regular)).foregroundStyle(selected ? LP.ink : LP.ink2).lineLimit(1).layoutPriority(1)
+            LPLeaderDots().frame(minWidth: 12).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
+            Text("\(folio)").font(LP.display(15, .bold)).monospacedDigit().fixedSize().foregroundStyle(selected ? LP.accent : LP.ink2)
         }.frame(minHeight: 44).contentShape(Rectangle()).accessibilityElement(children: .combine).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -1386,7 +1455,7 @@ public struct LPSelect<T: Hashable>: View {
             Button { open.toggle() } label: {
                 HStack { Text(options.first { $0.0 == selection }?.1 ?? "").font(LP.serif(17)); Spacer(); LPIcon("chevron-down", size: 16).foregroundStyle(LP.ink2) }
                     .padding(.horizontal, LP.s3).frame(minHeight: 38).background(LP.surface).overlay(Rectangle().strokeBorder(open ? LP.accent : LP.edge, lineWidth: 1)).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(.lpPlain)
             .popover(isPresented: $open, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(options.indices, id: \.self) { i in
