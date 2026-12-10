@@ -231,10 +231,12 @@ async def lifespan(_):
     LOOP = asyncio.get_running_loop()
     warm = asyncio.create_task(warm_loop())
     scrobble = asyncio.create_task(lb_loop()) if LB_TOKEN else None
+    lbpl = asyncio.create_task(lb_playlists_loop()) if LB_TOKEN else None
     yield
     warm.cancel()
-    if scrobble:
-        scrobble.cancel()
+    for t in (scrobble, lbpl):
+        if t:
+            t.cancel()
 
 
 app = FastAPI(title="Lyd server", version=VERSION, lifespan=lifespan)
@@ -768,6 +770,86 @@ async def lb_loop():
             log.warning("listenbrainz: %s", e)
             wait = 3600 if "401" in str(e) else 600
         await asyncio.sleep(wait)
+
+
+LB_LABS = os.environ.get("LISTENBRAINZ_LABS_URL", "https://labs.api.listenbrainz.org")
+LB_PATCHES = {"daily-jams": "Daily Jams", "weekly-jams": "Weekly Jams", "weekly-exploration": "Weekly Exploration"}
+
+
+def _lb_get(url, data=None, auth=True):
+    import urllib.request
+    h = {"User-Agent": f"Lyd/{VERSION}", **({"Authorization": f"Token {LB_TOKEN}"} if auth else {}),
+         **({"Content-Type": "application/json"} if data is not None else {})}
+    with urllib.request.urlopen(urllib.request.Request(url, json.dumps(data).encode() if data is not None else None, h), timeout=30) as r:
+        return json.load(r)
+
+
+def lb_track(t: dict, spotify: dict) -> dict:
+    """A Lyd Track from a JSPF track: the Spotify id when ListenBrainz knows it (so likes and stats match songs from
+    Spotify), else mb:<recording id>. Audio is found by title and artist either way."""
+    mbid = (t["identifier"][0] if isinstance(t["identifier"], list) else t["identifier"]).rsplit("/", 1)[-1]
+    meta = (t.get("extension") or {}).get("https://musicbrainz.org/doc/jspf#track", {}).get("additional_metadata") or {}
+    artist = "".join(a.get("artist_credit_name", "") + a.get("join_phrase", "") for a in meta.get("artists") or []) or t.get("creator", "")
+    sid = spotify.get(mbid)
+    art = f"https://coverartarchive.org/release/{meta['caa_release_mbid']}/{meta['caa_id']}-500.jpg" if meta.get("caa_id") and meta.get("caa_release_mbid") else None
+    return {"id": sid or f"mb:{mbid}", "title": t.get("title", ""), "artist": artist, "album": t.get("album"), "art": art,
+            "duration": t["duration"] / 1000 if t.get("duration") else None,
+            "extra": {"mbid": mbid, **({"uri": f"spotify:track:{sid}"} if sid else {})}}
+
+
+def lb_playlists() -> int:
+    """Copies the newest ListenBrainz playlist of each kind in LB_PATCHES into Lyd's synced playlists (lb-<kind>);
+    returns how many changed. One that was deleted in Lyd stays deleted."""
+    user = _lb_get(f"{LB_URL}/1/validate-token")["user_name"]
+    lists = _lb_get(f"{LB_URL}/1/user/{urllib.parse.quote(user)}/playlists/createdfor?count=50")["playlists"]
+    newest = {}
+    for x in lists:
+        j = x["playlist"]
+        patch = (j.get("extension") or {}).get("https://musicbrainz.org/doc/jspf#playlist", {}).get("additional_metadata", {}) \
+            .get("algorithm_metadata", {}).get("source_patch")
+        if patch in LB_PATCHES and (patch not in newest or j["date"] > newest[patch]["date"]):
+            newest[patch] = j
+    changed = 0
+    for patch, j in newest.items():
+        mb = j["identifier"].rsplit("/", 1)[-1]
+        key, seen = f"lb-{patch}", db.one("SELECT value FROM meta WHERE key=?", (f"lb_pl_{patch}",))
+        cur = db.one("SELECT deleted FROM entities WHERE kind='playlist' AND key=?", (key,))
+        if (seen and seen["value"] == mb) or (cur and cur["deleted"]):
+            continue
+        tracks = _lb_get(f"{LB_URL}/1/playlist/{mb}")["playlist"].get("track") or []
+        mbids = [(t["identifier"][0] if isinstance(t["identifier"], list) else t["identifier"]).rsplit("/", 1)[-1] for t in tracks]
+        spotify = {}
+        for i in range(0, len(mbids), 100):
+            try:
+                for r in _lb_get(f"{LB_LABS}/spotify-id-from-mbid/json", [{"recording_mbid": m} for m in mbids[i:i + 100]], auth=False):
+                    if r.get("spotify_track_ids"):
+                        spotify[r["recording_mbid"]] = r["spotify_track_ids"][0]
+            except Exception as e:  # noqa: the playlist still works with mb: ids
+                log.warning("listenbrainz labs: %s", e)
+        ts = now()
+        items = [{"track": lb_track(t, spotify), "added": ts} for t in tracks if t.get("title")]
+        value = {"id": key, "name": LB_PATCHES[patch], "notes": j.get("title"), "items": items, "created": ts, "updated": ts}
+        with db.tx() as c:
+            c.execute("INSERT OR REPLACE INTO entities(kind,key,value,updated_at,deleted,seq,device_id) VALUES('playlist',?,?,?,0,?,'server')",
+                      (key, json.dumps(value), ts, db.next_seq()))
+            for it in items:
+                upsert_track(c, it["track"])
+            c.execute("INSERT OR REPLACE INTO meta VALUES(?, ?)", (f"lb_pl_{patch}", mb))
+        changed += 1
+    if changed:
+        notify_all()
+    return changed
+
+
+async def lb_playlists_loop():
+    await asyncio.sleep(60)
+    while True:
+        try:
+            if n := await asyncio.to_thread(lb_playlists):
+                log.info("listenbrainz: %d playlists updated", n)
+        except Exception as e:  # noqa
+            log.warning("listenbrainz playlists: %s", e)
+        await asyncio.sleep(6 * 3600)
 
 
 def helpers_online() -> list[str]:

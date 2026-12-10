@@ -109,6 +109,43 @@ assert c.get("/v1/recap?year=2024", headers=A).json()["streak"] == 3
 assert c.get("/v1/stats?days=0", headers=A).json()["days"] == 0
 assert "/lyd/recap" in c.get("/dashboard", headers={"x-pyd-user": "me"}).text
 
+# ListenBrainz playlists: the newest of each kind becomes a synced playlist; Spotify ids when known; deleted stays deleted
+X = "https://musicbrainz.org/doc/jspf#"
+def jspf(mb, patch, date, n):
+    return {"identifier": f"https://listenbrainz.org/playlist/{mb}", "title": f"{patch} for me", "date": date,
+            "extension": {X + "playlist": {"additional_metadata": {"algorithm_metadata": {"source_patch": patch}}}},
+            "track": [{"identifier": [f"https://musicbrainz.org/recording/rec{i}"], "title": f"T{i}", "creator": "Fallback", "album": "Al",
+                       "duration": 191000, "extension": {X + "track": {"additional_metadata": {"artists": [
+                           {"artist_credit_name": "Ann", "join_phrase": " feat. "}, {"artist_credit_name": "Bo", "join_phrase": ""}],
+                           "caa_id": 7, "caa_release_mbid": "rel"}}}} for i in range(n)]}
+LBP = {"pl-new": jspf("pl-new", "weekly-jams", "2026-12-07T00:00:00", 2), "pl-old": jspf("pl-old", "weekly-jams", "2026-11-30T00:00:00", 1),
+       "pl-x": jspf("pl-x", "top-discoveries-of-2025", "2026-12-08T00:00:00", 1), "pl-d": jspf("pl-d", "daily-jams", "2026-12-09T00:00:00", 1)}
+class FakeLB(BaseHTTPRequestHandler):
+    def _send(self, o):
+        self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(o).encode())
+    def do_GET(self):
+        if self.path.endswith("/validate-token"): return self._send({"valid": True, "user_name": "me"})
+        if "/playlists/createdfor" in self.path: return self._send({"playlists": [{"playlist": {k: v for k, v in x.items() if k != "track"}} for x in LBP.values()]})
+        self._send({"playlist": LBP[self.path.rsplit("/", 1)[-1]]})
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        self._send([{"recording_mbid": b["recording_mbid"], "spotify_track_ids": ["SP0"] if b["recording_mbid"] == "rec0" else []} for b in body])
+    def log_message(self, *a): pass
+lbs = HTTPServer(("127.0.0.1", 0), FakeLB); threading.Thread(target=lbs.serve_forever, daemon=True).start()
+main.LB_URL = main.LB_LABS = f"http://127.0.0.1:{lbs.server_port}"
+assert main.lb_playlists() == 2 and main.lb_playlists() == 0, "unchanged playlists aren't rewritten"
+sy = {x["key"]: x for x in c.post("/v1/sync", headers=A, json={"device": "z", "since": 0, "changes": []}).json()["changes"] if x["kind"] == "playlist"}
+assert set(sy) == {"lb-weekly-jams", "lb-daily-jams"}, set(sy)
+wj = sy["lb-weekly-jams"]["value"]
+assert wj["name"] == "Weekly Jams" and wj["notes"] == "weekly-jams for me" and len(wj["items"]) == 2 and isinstance(wj["created"], int)
+t0, t1 = wj["items"][0]["track"], wj["items"][1]["track"]
+assert t0["id"] == "SP0" and t0["extra"]["uri"] == "spotify:track:SP0" and t1["id"] == "mb:rec1" and "uri" not in t1["extra"]
+assert t0["artist"] == "Ann feat. Bo" and t0["duration"] == 191 and t0["art"] == "https://coverartarchive.org/release/rel/7-500.jpg"
+assert main.db.one("SELECT title FROM tracks WHERE id='mb:rec1'")["title"] == "T1"
+c.post("/v1/sync", headers=A, json={"device": "z", "changes": [{"kind": "playlist", "key": "lb-daily-jams", "value": None, "updatedAt": main.now() + 1, "deleted": True}]})
+LBP["pl-d2"] = jspf("pl-d2", "daily-jams", "2026-12-10T00:00:00", 3)
+assert main.lb_playlists() == 0 and main.db.one("SELECT deleted FROM entities WHERE key='lb-daily-jams'")["deleted"] == 1
+
 # the cookies file's sign-in: its earliest sign-in cookie, ignoring session and unrelated cookies
 assert main.cookies_expire() is None
 main.COOKIES.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1900000000\tLOGIN_INFO\tx\n"
