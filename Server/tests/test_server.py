@@ -3,7 +3,7 @@ import json, os, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 d = tempfile.mkdtemp()
 os.environ.update(DATA_DIR=d, SPOTUBE_TOKEN="legacy" * 8, PYD_URL="http://127.0.0.1:18771")
-KINDS = {"A" * 43: "app", "L" * 43: "lyd", "Q" * 43: "qued"}
+KINDS = {"A" * 43: "app", "L" * 43: "lyd", "Q" * 43: "qued", "M" * 43: "mcp"}
 pyd_up = True
 
 
@@ -28,14 +28,17 @@ assert c.get("/v1/devices", headers=H("A" * 43)).status_code == 200, "Pyd app to
 assert c.get("/v1/devices", headers=H("L" * 43)).status_code == 200, "Pyd lyd token"
 assert c.get("/v1/devices", headers=H("Q" * 43)).status_code == 401, "a qued token is not for Lyd"
 assert c.get("/v1/devices", headers=H("X" * 43)).status_code == 401
+assert c.get("/v1/devices", headers=H("M" * 43)).status_code == 200, "an mcp token sees devices"
+assert c.get("/v1/history", headers=H("M" * 43)).status_code == 200
+assert c.post("/v1/sync", headers=H("M" * 43), json={"device": "m", "changes": []}).status_code == 403, "but syncs nothing"
 assert c.get("/v1/devices").status_code == 401
 # revoked in Pyd: refused once the minute's cache runs out
 del KINDS["L" * 43]
-main._pyd_ok[main.hashlib.sha256(("L" * 43).encode()).hexdigest()] = (time.time() - 61, time.time() + 86400)
+main._pyd_ok[main.hashlib.sha256(("L" * 43).encode()).hexdigest()] = (time.time() - 61, time.time() + 86400, "lyd")
 assert c.get("/v1/devices", headers=H("L" * 43)).status_code == 401, "revoked"
 # Pyd down: a token it accepted recently keeps working, an unknown one does not
 srv.shutdown(); srv.server_close()
-main._pyd_ok[main.hashlib.sha256(("A" * 43).encode()).hexdigest()] = (time.time() - 61, time.time() + 86400)
+main._pyd_ok[main.hashlib.sha256(("A" * 43).encode()).hexdigest()] = (time.time() - 61, time.time() + 86400, "app")
 assert c.get("/v1/devices", headers=H("A" * 43)).status_code == 200, "Pyd down, known token"
 assert c.get("/v1/devices", headers=H("B" * 43)).status_code == 401, "Pyd down, unknown token"
 # a device clock in the future is pulled back to server time

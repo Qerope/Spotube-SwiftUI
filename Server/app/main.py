@@ -158,30 +158,33 @@ def upsert_track(c, t: dict):
 
 # ---------------------------------------------------------------- auth / app
 
-_pyd_ok: dict[str, tuple[float, float]] = {}   # sha256(token) -> (last checked, accepted until if Pyd is unreachable)
+_pyd_ok: dict[str, tuple] = {}   # sha256(token) -> (last checked, accepted until if Pyd is unreachable, kind)
+# Pyd MCP tokens (agents) see the devices and listening history and send play/pause/next; nothing else.
+MCP_ROUTES = {("GET", "/v1/devices"), ("GET", "/v1/history"), ("POST", "/v1/command")}
 
 
-def pyd_token_ok(tok: str, ip: str) -> bool:
+def pyd_token_ok(tok: str, ip: str) -> str | None:
+    """The token's Pyd kind when Lyd accepts it, else None."""
     if not PYD or len(tok) < 32:
-        return False
+        return None
     import urllib.error, urllib.request
     h, t = hashlib.sha256(tok.encode()).hexdigest(), time.time()
-    checked, until = _pyd_ok.get(h, (0.0, 0.0))
+    checked, until, kind = _pyd_ok.get(h, (0.0, 0.0, None))
     if t < checked + 60:   # a device revoked in Pyd is locked out within a minute
-        return True
+        return kind
     try:
         r = urllib.request.Request(PYD + "/v1/me", headers={"Authorization": "Bearer " + tok, "X-Real-IP": ip})
         with urllib.request.urlopen(r, timeout=5) as resp:
-            kind = json.load(resp)["device"]["kind"]
+            new = json.load(resp)["device"]["kind"]
     except urllib.error.HTTPError:
         _pyd_ok.pop(h, None)
-        return False
+        return None
     except Exception:  # noqa: Pyd restarting or down: a token it accepted in the last day keeps working
-        return t < until
-    if kind not in ("app", "lyd"):
-        return False
-    _pyd_ok[h] = (t, t + 86400)
-    return True
+        return kind if t < until else None
+    if new not in ("app", "lyd", "mcp"):
+        return None
+    _pyd_ok[h] = (t, t + 86400, new)
+    return new
 
 
 def auth(request: Request):
@@ -193,8 +196,13 @@ def auth(request: Request):
     if request.url.path.startswith("/v1/audio/") and request.method in ("GET", "HEAD") and secrets.compare_digest(tok, STREAM_KEY):
         return True
     ip = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()   # the last hop is nginx's own view
-    if not (secrets.compare_digest(tok, TOKEN) or pyd_token_ok(tok, ip)):
+    if secrets.compare_digest(tok, TOKEN):
+        return True
+    kind = pyd_token_ok(tok, ip)
+    if not kind:
         raise HTTPException(401, "bad token")
+    if kind == "mcp" and (request.method, request.url.path) not in MCP_ROUTES:
+        raise HTTPException(403, "Not allowed")
     return True
 
 
