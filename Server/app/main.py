@@ -175,13 +175,16 @@ def pyd_token_ok(tok: str, ip: str) -> str | None:
     try:
         r = urllib.request.Request(PYD + "/v1/me", headers={"Authorization": "Bearer " + tok, "X-Real-IP": ip})
         with urllib.request.urlopen(r, timeout=5) as resp:
-            new = json.load(resp)["device"]["kind"]
+            d = json.load(resp)["device"]
+            new = d["kind"]
+            if new == "mcp" and d.get("mcp_scope") is not None and "music" not in d["mcp_scope"].split(","):
+                new = "mcp-read"   # an agent token without the music family: no commands
     except urllib.error.HTTPError:
         _pyd_ok.pop(h, None)
         return None
     except Exception:  # noqa: Pyd restarting or down: a token it accepted in the last day keeps working
         return kind if t < until else None
-    if new not in ("app", "lyd", "mcp"):
+    if new not in ("app", "lyd", "mcp", "mcp-read"):
         return None
     _pyd_ok[h] = (t, t + 86400, new)
     return new
@@ -201,7 +204,7 @@ def auth(request: Request):
     kind = pyd_token_ok(tok, ip)
     if not kind:
         raise HTTPException(401, "bad token")
-    if kind == "mcp" and (request.method, request.url.path) not in MCP_ROUTES:
+    if kind.startswith("mcp") and (request.method, request.url.path) not in MCP_ROUTES - ({("POST", "/v1/command")} if kind == "mcp-read" else set()):
         raise HTTPException(403, "Not allowed")
     return True
 

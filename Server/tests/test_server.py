@@ -3,15 +3,16 @@ import json, os, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 d = tempfile.mkdtemp()
 os.environ.update(DATA_DIR=d, SPOTUBE_TOKEN="legacy" * 8, PYD_URL="http://127.0.0.1:18771")
-KINDS = {"A" * 43: "app", "L" * 43: "lyd", "Q" * 43: "qued", "M" * 43: "mcp"}
+KINDS = {"A" * 43: "app", "L" * 43: "lyd", "Q" * 43: "qued", "M" * 43: "mcp", "R" * 43: "mcp"}
 pyd_up = True
 
 
 class FakePyd(BaseHTTPRequestHandler):
     def do_GET(self):
-        k = KINDS.get(self.headers.get("authorization", "")[7:])
+        tok = self.headers.get("authorization", "")[7:]
+        k = KINDS.get(tok)
         self.send_response(200 if k else 401); self.end_headers()
-        self.wfile.write(json.dumps({"device": {"kind": k}} if k else {}).encode())
+        self.wfile.write(json.dumps({"device": {"kind": k, "mcp_scope": "notify" if tok == "R" * 43 else None}} if k else {}).encode())
     def log_message(self, *a): pass
 
 
@@ -31,6 +32,9 @@ assert c.get("/v1/devices", headers=H("X" * 43)).status_code == 401
 assert c.get("/v1/devices", headers=H("M" * 43)).status_code == 200, "an mcp token sees devices"
 assert c.get("/v1/history", headers=H("M" * 43)).status_code == 200
 assert c.post("/v1/sync", headers=H("M" * 43), json={"device": "m", "changes": []}).status_code == 403, "but syncs nothing"
+assert c.post("/v1/command", headers=H("M" * 43), json={"target": "nobody", "cmd": "pause"}).status_code == 200
+assert c.post("/v1/command", headers=H("R" * 43), json={"target": "nobody", "cmd": "pause"}).status_code == 403, "no music scope"
+assert c.get("/v1/devices", headers=H("R" * 43)).status_code == 200
 assert c.get("/v1/devices").status_code == 401
 # revoked in Pyd: refused once the minute's cache runs out
 del KINDS["L" * 43]
