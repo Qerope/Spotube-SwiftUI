@@ -115,7 +115,11 @@ enum ChunkedDownload {
 
 @MainActor @Observable final class Downloads {
     static let shared = Downloads()
-    struct Item: Codable, Hashable { var track: Track; var file: String; var bytes: Int64; var at: Date }
+    struct Item: Codable, Hashable {
+        var track: Track; var file: String; var bytes: Int64; var at: Date
+        /// Another file is on its way (other version, or this one is broken); until then it's only for when nothing else plays.
+        var outdated: Bool?
+    }
     enum State: Equatable { case none, queued, downloading, done, failed(String) }
 
     private(set) var items: [String: Item] = Store.load([String: Item].self, "downloads") ?? [:]
@@ -135,7 +139,8 @@ enum ChunkedDownload {
     private init() {
         // a file that's gone isn't downloaded any more
         items = items.filter { FileManager.default.fileExists(atPath: dir.appending(path: $0.value.file).path) }
-        queued.removeAll { items[$0.id] != nil }
+        queued.removeAll { !wanted($0.id) }
+        queued += items.values.filter { i in i.outdated == true && !queued.contains { $0.id == i.track.id } }.map(\.track)
         _ = Net.shared   // calls pump() once it knows the network
     }
 
@@ -145,8 +150,10 @@ enum ChunkedDownload {
     var tracks: [Track] { items.values.sorted { $0.at > $1.at }.map(\.track) }
     var totalBytes: Int64 { items.values.reduce(0) { $0 + $1.bytes } }
 
-    func file(for id: String) -> URL? {
-        guard let i = items[id] else { return nil }
+    private func wanted(_ id: String) -> Bool { items[id].map { $0.outdated == true } ?? true }
+
+    func file(for id: String, outdated: Bool = false) -> URL? {
+        guard let i = items[id], outdated || i.outdated != true else { return nil }
         let u = dir.appending(path: i.file)
         return FileManager.default.fileExists(atPath: u.path) ? u : nil
     }
@@ -160,11 +167,18 @@ enum ChunkedDownload {
     func isDownloaded(_ tracks: [Track]) -> Bool { !tracks.isEmpty && tracks.allSatisfy { items[$0.id] != nil } }
 
     func download(_ tracks: [Track]) {
-        for t in tracks where items[t.id] == nil && !active.contains(t.id) && !queued.contains(where: { $0.id == t.id }) {
+        for t in tracks where wanted(t.id) && !active.contains(t.id) && !queued.contains(where: { $0.id == t.id }) {
             failed[t.id] = nil; queued.append(t)
         }
         saveQueue()
         pump()
+    }
+    /// Downloads the song again; the file it has stays until the new one is here.
+    func replace(_ t: Track) {
+        guard items[t.id] != nil else { return }
+        items[t.id]?.outdated = true
+        Store.save(items, "downloads")
+        download([t])
     }
     func cancel(_ ids: Set<String>) {
         queued.removeAll { ids.contains($0.id) }
@@ -185,8 +199,11 @@ enum ChunkedDownload {
                     guard fetching[t.id] != nil else { return }   // cancelled
                     let name = t.id.replacingOccurrences(of: "/", with: "_") + ".m4a"
                     let dst = dir.appending(path: name)
+                    let new = dir.appending(path: name + ".new")
+                    try? FileManager.default.removeItem(at: new)
+                    try FileManager.default.copyItem(at: src, to: new)
                     try? FileManager.default.removeItem(at: dst)
-                    try FileManager.default.copyItem(at: src, to: dst)
+                    try FileManager.default.moveItem(at: new, to: dst)
                     let size = (try? dst.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) } ?? 0
                     items[t.id] = Item(track: t, file: name, bytes: size, at: .now)
                     Store.save(items, "downloads")
@@ -202,6 +219,7 @@ enum ChunkedDownload {
     }
 
     func remove(_ ids: [String]) {
+        cancel(Set(ids))   // a new version may be on its way
         for id in ids { if let i = items[id] { try? FileManager.default.removeItem(at: dir.appending(path: i.file)) }; items[id] = nil }
         Store.save(items, "downloads")
     }

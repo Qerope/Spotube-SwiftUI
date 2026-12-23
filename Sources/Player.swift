@@ -306,6 +306,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         if skip.isEmpty, let r = ready[t.id], !r.url.isFileURL || FileManager.default.fileExists(atPath: r.url.path) { return r }
         if skip.isEmpty, let task = resolving[t.id] { return try await task.value }
         let srcs = sources.filter { !skip.contains($0.id) }
+        let old = skip.contains("download") ? nil : Downloads.shared.file(for: t.id, outdated: true).map { Resolved(url: $0, key: nil, source: "Downloaded") }
         let task = Task { () throws -> Resolved in
             guard !srcs.isEmpty else { throw NSError(domain: "audio", code: 1, userInfo: [NSLocalizedDescriptionKey: "No audio plugin"]) }
             var errs: [String] = []
@@ -320,7 +321,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                     guard let u = URL(string: s.url) else { continue }
                     let note = errs.isEmpty && src.id == srcs.first?.id ? nil : "via \(src.name)"
                     // iTunes stands in with 30 seconds of the song, unless the song came from there
-                    if src.id == "itunes", t.extra?["preview"] == nil { return Resolved(url: u, note: note, source: src.name, preview: true) }
+                    if src.id == "itunes", t.extra?["preview"] == nil { return old ?? Resolved(url: u, note: note, source: src.name, preview: true) }
                     if let k = s.key, let f = AudioCache.file(k) { return Resolved(url: f, note: note, key: k, source: "Cached") }
                     if u.isFileURL { return Resolved(url: u, note: note, key: s.key, source: "yt-dlp") }
                     if let h = s.headers {
@@ -331,12 +332,13 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                     return Resolved(url: u, note: note, key: s.key, source: server ? "Server" : src.name)
                 } catch { errs.append("\(src.name): \(error.localizedDescription)") }
             }
+            if let old { return old }
             throw NSError(domain: "audio", code: 2, userInfo: [NSLocalizedDescriptionKey: errs.joined(separator: " · ")])
         }
         if skip.isEmpty { resolving[t.id] = task }
         defer { if skip.isEmpty { resolving[t.id] = nil } }
         let r = try await task.value
-        ready[t.id] = r
+        if r.source != "Downloaded" { ready[t.id] = r }
         return r
     }
 
@@ -347,6 +349,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
             ready[t.id] = nil
             throw NSError(domain: "audio", code: 3, userInfo: [NSLocalizedDescriptionKey: "Only a 30-second preview is available right now"])
         }
+        if r.source == "Downloaded" { throw NSError(domain: "audio", code: 4, userInfo: [NSLocalizedDescriptionKey: "The new version isn't available right now"]) }
         if r.url.isFileURL { return r.url }
         let f = try await AudioCache.store(r.key ?? "t-\(t.id)", from: r.url)
         ready[t.id] = Resolved(url: f, key: r.key, source: "Cached")
@@ -430,10 +433,8 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     /// Change the YouTube upload used for a track ("Wrong song" / "Choose Version") and replay if it's playing.
     func reloadAudio(for t: Track) {
         ready[t.id] = nil
-        let downloaded = Downloads.shared.file(for: t.id) != nil
-        if downloaded { Downloads.shared.remove([t.id]) }
+        Downloads.shared.replace(t)
         if current?.id == t.id { resumeAt = nil; load() }
-        if downloaded { Downloads.shared.download([t]) }
     }
 
     // MARK: Listening history + events
