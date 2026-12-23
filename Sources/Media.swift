@@ -59,6 +59,9 @@ enum AudioCache {
         return try await task.value
     }
 
+    /// Stops fetching `key`: it's being streamed now.
+    static func cancel(_ key: String) { lock.lock(); defer { lock.unlock() }; inflight[key]?.cancel() }
+
     static var size: Int64 { files.reduce(0) { $0 + $1.size } }
     private static var files: [(url: URL, size: Int64, date: Date)] {
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]

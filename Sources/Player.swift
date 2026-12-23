@@ -239,7 +239,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     func cycleRepeat() { repeatMode = RepeatMode.allCases[(RepeatMode.allCases.firstIndex(of: repeatMode)! + 1) % 3] }
 
     func toggle() { playing || (loading && !hold) ? pause() : resume() }
-    func pause() { hold = true; endFade(); av.pause(); playing = false; nowPlaying(); save(); publish(force: true) }
+    func pause() { hold = true; letSleep(); endFade(); av.pause(); playing = false; nowPlaying(); save(); publish(force: true) }
     func resume() {
         hold = false
         guard av.currentItem != nil else { if current != nil, !loading { load(at: resumeAt) }; return }
@@ -270,6 +270,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         if repeatMode == .all, !queue.isEmpty { index = 0; load(); return }
         if autoplay {
             if !auto { hold = false }
+            stayAwake()
             let gen = generation
             Task {
                 await extendWithRadio()
@@ -391,6 +392,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         generation += 1
         let gen = generation
         resumeAt = nil; seekTo = start; hold = false
+        stayAwake()
         error = nil; progress = start ?? 0; loading = true; source = nil
         if old != nil {
             // The old song keeps playing on its own player; the next one starts silent on a fresh player.
@@ -431,8 +433,12 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                     loading = false; playing = !hold; error = r.note; source = r.source; preview = r.preview; failures = 0
                     if session == nil { startSession() }
                     nowPlaying(); remember(t); prefetch(); publish(force: true)
-                    // Streaming from the server: keep a local copy so replays and offline listening are instant.
-                    if !r.url.isFileURL, let k = r.key { let u = r.url; Task.detached { _ = try? await AudioCache.store(k, from: u) } }
+                    // Streaming from the server: keep a local copy so replays and offline listening are instant. Not on
+                    // cellular, where it would be the same song twice.
+                    if !r.url.isFileURL, let k = r.key {
+                        if Net.shared.expensive { AudioCache.cancel(k) } else { let u = r.url; Task.detached { _ = try? await AudioCache.store(k, from: u) } }
+                    }
+                    letSleep()
                     return
                 } catch {
                     guard gen == generation else { return }
@@ -445,24 +451,48 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                     // Like Apple Music: skip songs that can't be played (but don't spin through a whole queue).
                     if !hold, failures < 4, index + 1 < queue.count {
                         Task { try? await Task.sleep(for: .seconds(1.5)); if gen == generation, !hold { index += 1; load() } }
-                    }
+                    } else { letSleep() }
                     return
                 }
             }
         }
     }
 
+    /// Nothing plays while the next song loads, and iOS stops a silent app in the background: ask for the time it needs.
+    private func stayAwake() {
+        #if os(iOS)
+        let before = awake
+        awake = UIApplication.shared.beginBackgroundTask { [weak self] in MainActor.assumeIsolated { self?.letSleep() } }
+        if before != .invalid { UIApplication.shared.endBackgroundTask(before) }
+        #endif
+    }
+    private func letSleep() {
+        #if os(iOS)
+        if awake != .invalid { UIApplication.shared.endBackgroundTask(awake); awake = .invalid }
+        #endif
+    }
+    #if os(iOS)
+    @ObservationIgnored private var awake = UIBackgroundTaskIdentifier.invalid
+    #endif
+
     /// Warm the cache around the current track (next two + previous) so skipping is instant.
     private func prefetch() {
         if autoplay, repeatMode == .off, index >= queue.count - 2 { Task { await extendWithRadio(); warm() } } else { warm() }
     }
     private func warm() {
-        if Net.shared.expensive && !UserDefaults.standard.bool(forKey: "prefetchCellular") { return }
-        var around = [index + 1, index + 2, index - 1].filter { queue.indices.contains($0) && $0 != index }
+        // On cellular the next song is only looked up: the server has it ready, and nothing is downloaded here.
+        // Without the server (or with yt-dlp on this Mac) looking it up is downloading it.
+        let cellular = Net.shared.expensive, lookUpOnly = cellular && !UserDefaults.standard.bool(forKey: "prefetchCellular")
+        #if os(macOS)
+        if lookUpOnly { return }
+        #else
+        if lookUpOnly, Cloud.shared.status != .online { return }
+        #endif
+        var around = (lookUpOnly ? [index + 1] : cellular ? [index + 1, index + 2] : [index + 1, index + 2, index - 1]).filter { queue.indices.contains($0) && $0 != index }
         if repeatMode == .all, index == queue.count - 1, !queue.isEmpty { around.append(0) }
         for i in around {
             let t = queue[i]
-            Task { if let r = try? await resolve(t), !r.url.isFileURL, let k = r.key { _ = try? await AudioCache.store(k, from: r.url) } }
+            Task { if let r = try? await resolve(t), !lookUpOnly, !r.url.isFileURL, let k = r.key { _ = try? await AudioCache.store(k, from: r.url) } }
         }
     }
 
