@@ -251,6 +251,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         }
         if sleepAt.map({ $0 < .now }) == true { sleepAt = nil }
         Player.onMusicStart?()
+        activate()
         av.play(); playing = true; nowPlaying(); publish(force: true)
     }
     func seek(_ s: Double) {
@@ -392,7 +393,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         generation += 1
         let gen = generation
         resumeAt = nil; seekTo = start; hold = false
-        stayAwake()
+        stayAwake(); activate()
         error = nil; progress = start ?? 0; loading = true; source = nil
         if old != nil {
             // The old song keeps playing on its own player; the next one starts silent on a fresh player.
@@ -458,6 +459,11 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         }
     }
 
+    private func activate() {
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        #endif
+    }
     /// Nothing plays while the next song loads, and iOS stops a silent app in the background: ask for the time it needs.
     private func stayAwake() {
         #if os(iOS)
@@ -612,8 +618,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     private var interrupted = false   // by a call: only what was playing goes on afterwards
     private func setupAudioSession() {
         let s = AVAudioSession.sharedInstance()
-        try? s.setCategory(.playback, mode: .default, policy: .longFormAudio)
-        try? s.setActive(true)
+        try? s.setCategory(.playback, mode: .default, policy: .longFormAudio)   // active only once something plays: that stops other apps
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             MainActor.assumeIsolated {
                 guard let self, let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
@@ -621,7 +626,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                     self.interrupted = self.playing || (self.loading && !self.hold)
                     self.hold = true; self.playing = false; self.nowPlaying(); self.save(); self.publish(force: true)
                 } else if self.interrupted, let o = n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt, AVAudioSession.InterruptionOptions(rawValue: o).contains(.shouldResume) {
-                    try? AVAudioSession.sharedInstance().setActive(true); self.resume()
+                    self.resume()
                 }
             }
         }
