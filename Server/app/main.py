@@ -476,6 +476,11 @@ def events(evs: list[Event]):
     return {"ok": True, "count": len(evs)}
 
 
+# A play is a listen that wasn't skipped, of 30 s or half the song. A 30 s preview standing in for a longer song isn't one.
+IS_PLAY = """(coalesce(p.skipped, 0) = 0 AND coalesce(p.listened, 0) >= min(30, coalesce(nullif(p.duration, 0), 60) / 2)
+    AND NOT (coalesce(p.source, '') LIKE 'iTunes%' AND coalesce(p.duration, 0) > 31))"""
+
+
 def track_row(r) -> dict:
     return {"id": r["id"], "title": r["title"], "artist": r["artist"], "album": r["album"], "art": r["art"],
             "duration": r["duration"], "extra": json.loads(r["extra"]) if r["extra"] else None}
@@ -484,7 +489,7 @@ def track_row(r) -> dict:
 @app.get("/v1/plays/tracks", dependencies=[Depends(auth)])
 def track_plays():
     """Per-song listening summary for every song ever played (smart playlists, sorting by plays)."""
-    rows = db.q("""SELECT t.*, count(*) plays, coalesce(sum(p.skipped),0) skips, max(p.started_at) last, min(p.started_at) first
+    rows = db.q(f"""SELECT t.*, sum({IS_PLAY}) plays, coalesce(sum(p.skipped),0) skips, max(p.started_at) last, min(p.started_at) first
         FROM plays p JOIN tracks t ON t.id=p.track_id GROUP BY p.track_id""")
     return [{"track": track_row(r), "plays": r["plays"], "skips": r["skips"], "last": r["last"], "first": r["first"]} for r in rows]
 
@@ -513,7 +518,7 @@ def stats(days: int = 30):
 def listening(since, until=None, year=None):
     """Totals and top lists for plays from `since` (ms) to `until`; with `year`, only plays in that year of the
     listener's local time (each play keeps its own UTC offset)."""
-    rows = db.q("""SELECT p.*, t.title, t.artist, t.album, t.art, t.duration AS tdur, t.extra FROM plays p
+    rows = db.q(f"""SELECT p.*, {IS_PLAY} counts, t.title, t.artist, t.album, t.art, t.duration AS tdur, t.extra FROM plays p
       LEFT JOIN tracks t ON t.id=p.track_id WHERE p.started_at>=? AND p.started_at<? ORDER BY p.started_at""",
                 (since, until or 2**62))
     if year:
@@ -525,19 +530,19 @@ def listening(since, until=None, year=None):
         mins = (r["listened"] or 0) / 60
         total += mins
         skips += r["skipped"] or 0
-        tracks[r["track_id"]][0] += 1
+        tracks[r["track_id"]][0] += r["counts"]
         tracks[r["track_id"]][1] += mins
         meta[r["track_id"]] = r
         a = (r["artist"] or "").split(", ")[0]
         if a:
-            artists[a][0] += 1
+            artists[a][0] += r["counts"]
             artists[a][1] += mins
             ex = json.loads(r["extra"]) if r["extra"] else {}
             if ex.get("artistUri"):
                 art_of[a] = ex["artistUri"]
         if r["album"]:
             k = (r["album"], a)
-            albums[k][0] += 1
+            albums[k][0] += r["counts"]
             albums[k][1] += mins
         local = (r["started_at"] or 0) / 1000 + (r["tz_offset"] or 0)
         tm = time.gmtime(local)
@@ -548,7 +553,7 @@ def listening(since, until=None, year=None):
     names = {r["id"]: r["name"] for r in db.q("SELECT id, name FROM devices")}
     top = lambda d, n: sorted(d.items(), key=lambda kv: (-kv[1][1], -kv[1][0]))[:n]
     return {
-        "minutes": round(total, 1), "plays": len(rows), "uniqueTracks": len(tracks), "uniqueArtists": len(artists),
+        "minutes": round(total, 1), "plays": sum(r["counts"] for r in rows), "uniqueTracks": len(tracks), "uniqueArtists": len(artists),
         "skipRate": round(skips / len(rows), 3) if rows else 0,
         "topTracks": [{"track": track_row({**dict(meta[k]), "id": k, "duration": meta[k]["tdur"]}), "plays": v[0], "minutes": round(v[1], 1)}
                       for k, v in top(tracks, 50)],
@@ -1104,14 +1109,14 @@ def dashboard_data() -> dict:
                   FROM audio_log WHERE at > ?) GROUP BY day ORDER BY day DESC""", (now() - 14 * 86_400_000,))],
         "audioLog": [dict(r) for r in db.q("""SELECT l.video_id, l.at, l.cache_hit, l.ms, l.error, coalesce(d.name, l.device_id) dev
             FROM audio_log l LEFT JOIN devices d ON d.id=l.device_id ORDER BY l.id DESC LIMIT 25""")],
-        "plays": {"day": db.one("SELECT count(*) n FROM plays WHERE started_at>?", (day,))["n"],
-                  "week": db.one("SELECT count(*) n FROM plays WHERE started_at>?", (week,))["n"],
-                  "total": db.one("SELECT count(*) n FROM plays")["n"],
+        "plays": {"day": db.one(f"SELECT count(*) n FROM plays p WHERE started_at>? AND {IS_PLAY}", (day,))["n"],
+                  "week": db.one(f"SELECT count(*) n FROM plays p WHERE started_at>? AND {IS_PLAY}", (week,))["n"],
+                  "total": db.one(f"SELECT count(*) n FROM plays p WHERE {IS_PLAY}")["n"],
                   "hoursWeek": round((db.one("SELECT coalesce(sum(listened),0) s FROM plays WHERE started_at>?", (week,))["s"]) / 3600, 1)},
         "recentPlays": [dict(r) for r in db.q("""SELECT p.started_at, p.listened, p.skipped, t.title, t.artist, coalesce(d.name, p.device_id) dev
             FROM plays p LEFT JOIN tracks t ON t.id=p.track_id LEFT JOIN devices d ON d.id=p.device_id ORDER BY p.started_at DESC LIMIT 15""")],
-        "topWeek": [dict(r) for r in db.q("""SELECT t.title, t.artist, count(*) n FROM plays p JOIN tracks t ON t.id=p.track_id
-            WHERE p.started_at>? GROUP BY p.track_id ORDER BY n DESC LIMIT 10""", (week,))],
+        "topWeek": [dict(r) for r in db.q(f"""SELECT t.title, t.artist, count(*) n FROM plays p JOIN tracks t ON t.id=p.track_id
+            WHERE p.started_at>? AND {IS_PLAY} GROUP BY p.track_id ORDER BY n DESC LIMIT 10""", (week,))],
         "entities": {r["kind"]: r["n"] for r in db.q("SELECT kind, count(*) n FROM entities WHERE deleted=0 GROUP BY kind")},
         "db": sum(p.stat().st_size for p in DBDIR.glob("*")),
         "cached": cached_songs(),
@@ -1139,7 +1144,7 @@ def recap_data(year):
         best, prev = max(best, streak), t
     busiest = max(d["byDay"], key=lambda x: x["minutes"], default=None)
     return {**d, "year": year, "byMonth": [round(m, 1) for m in months], "busiestDay": busiest, "daysListened": len(days),
-            "streak": best, "topHour": max(range(24), key=lambda h: d["byHour"][h]) if d["plays"] else None}
+            "streak": best, "topHour": max(range(24), key=lambda h: d["byHour"][h]) if d["minutes"] else None}
 
 
 def recap_years():

@@ -125,6 +125,15 @@ assert c.get("/v1/recap?year=2024", headers=A).json()["streak"] == 3
 assert c.get("/v1/stats?days=0", headers=A).json()["days"] == 0
 assert "/lyd/recap" in c.get("/dashboard", headers={"x-pyd-user": "me"}).text
 
+# plays: not skips, not a few seconds, not a preview of a longer song; the minutes and the history keep them all
+main.db.q("INSERT INTO tracks(id,title,artist,album) VALUES('pc','Counted','Dee','Alb3')")
+for i, (listened, dur, skipped, src) in enumerate([(200, 200, 0, "Server"), (12, 20, 0, "Cached"), (30, 30, 0, "iTunes (previews)"),
+                                                   (30, 200, 0, "iTunes (previews)"), (8, 200, 1, "Server"), (10, 200, 0, "Server")]):
+    main.db.q("INSERT INTO plays(uid,track_id,device_id,started_at,listened,duration,skipped,source) VALUES(?,'pc','d',?,?,?,?,?)", (f"pc{i}", ms(2022, 5, 1), listened, dur, skipped, src))
+one = next(x for x in c.get("/v1/plays/tracks", headers=A).json() if x["track"]["id"] == "pc")
+assert one["plays"] == 3 and one["skips"] == 1, one
+y = main.recap_data(2022); assert y["plays"] == y["topTracks"][0]["plays"] == y["topArtists"][0]["plays"] == 3 and y["topTracks"][0]["minutes"] == round(290 / 60, 1), y["topTracks"]
+
 # ListenBrainz playlists: the newest of each kind becomes a synced playlist; Spotify ids when known; deleted stays deleted
 X = "https://musicbrainz.org/doc/jspf#"
 def jspf(mb, patch, date, n):
