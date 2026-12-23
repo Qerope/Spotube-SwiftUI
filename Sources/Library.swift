@@ -50,13 +50,15 @@ struct Playlist: Codable, Identifiable, Hashable {
     private func apply(_ ch: Change) {
         let k = "\(ch.kind)/\(ch.key)"
         guard ch.updatedAt > (stamps[k] ?? 0) else { return }
+        do {   // something this version can't read (from a newer one) leaves what we have
+            switch ch.kind {
+            case "like": likes[ch.key] = ch.deleted ? nil : try ch.value?.decode(Liked.self)
+            case "playlist": playlists[ch.key] = ch.deleted ? nil : try ch.value?.decode(Playlist.self)
+            case "saved": saved[ch.key] = ch.deleted ? nil : try ch.value?.decode(Saved.self)
+            default: break
+            }
+        } catch { NSLog("[Library] can't read %@", k); return }
         stamps[k] = ch.updatedAt
-        switch ch.kind {
-        case "like": likes[ch.key] = ch.deleted ? nil : try? ch.value?.decode(Liked.self)
-        case "playlist": playlists[ch.key] = ch.deleted ? nil : try? ch.value?.decode(Playlist.self)
-        case "saved": saved[ch.key] = ch.deleted ? nil : try? ch.value?.decode(Saved.self)
-        default: break
-        }
         persist()
     }
 

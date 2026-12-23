@@ -48,8 +48,10 @@ import MediaPlayer
 
     private func apply(_ ch: Change) {
         guard ch.updatedAt > (stamps[ch.key] ?? 0) else { return }
+        let c = try? ch.value?.decode(YTChannel.self)
+        guard ch.deleted || c != nil else { return }   // unreadable: keep what we have
         stamps[ch.key] = ch.updatedAt
-        subs[ch.key] = ch.deleted ? nil : try? ch.value?.decode(YTChannel.self)
+        subs[ch.key] = ch.deleted ? nil : c
         feedAt = nil
         persist()
     }
