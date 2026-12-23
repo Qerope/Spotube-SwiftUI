@@ -235,6 +235,11 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     func resume() {
         hold = false
         guard av.currentItem != nil else { if current != nil, !loading { load() }; return }
+        if session == nil, !loading {   // the queue had ended, or the song couldn't be played: start it again
+            guard av.currentItem?.status == .readyToPlay else { load(); return }
+            startSession()
+            if let d = av.currentItem?.duration.seconds.nanSafe, d - av.currentTime().seconds < 1 { seek(0) }
+        }
         if sleepAt.map({ $0 < .now }) == true { sleepAt = nil }
         Player.onMusicStart?()
         av.play(); playing = true; nowPlaying(); publish(force: true)
@@ -247,7 +252,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
 
     private func advance(auto: Bool) {
         if auto, sleepEndOfTrack { sleepEndOfTrack = false; pause(); seek(0); return }
-        if auto, repeatMode == .one { seek(0); av.play(); return }
+        if auto, repeatMode == .one { startSession(); seek(0); av.play(); return }
         failures = auto ? failures : 0
         if index + 1 < queue.count { index += 1; load(); return }
         if repeatMode == .all, !queue.isEmpty { index = 0; load(); return }
