@@ -302,7 +302,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
 
     /// Offline-first: downloaded file → locally cached file → audio plugins (local yt-dlp, the server, direct).
     private func resolve(_ t: Track, skipping skip: Set<String> = []) async throws -> Resolved {
-        if let f = Downloads.shared.file(for: t.id) { return Resolved(url: f, key: nil, source: "Downloaded") }
+        if !skip.contains("download"), let f = Downloads.shared.file(for: t.id) { return Resolved(url: f, key: nil, source: "Downloaded") }
         if skip.isEmpty, let r = ready[t.id], !r.url.isFileURL || FileManager.default.fileExists(atPath: r.url.path) { return r }
         if skip.isEmpty, let task = resolving[t.id] { return try await task.value }
         let srcs = sources.filter { !skip.contains($0.id) }
@@ -386,6 +386,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                         // Broken file/stream: drop it and try the remaining sources.
                         if r.url.isFileURL, r.source != "Downloaded" { try? FileManager.default.removeItem(at: r.url) }
                         ready[t.id] = nil
+                        if r.source == "Downloaded" { skip.insert("download"); continue }
                         if let first = sources.first(where: { !skip.contains($0.id) }) { skip.insert(first.id) } else { throw item.error ?? URLError(.cannotDecodeContentData) }
                         continue
                     }
