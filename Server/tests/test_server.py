@@ -18,7 +18,7 @@ class FakePyd(BaseHTTPRequestHandler):
 
 srv = HTTPServer(("127.0.0.1", 18771), FakePyd)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-sys.path.insert(0, "/app")
+sys.path.insert(0, os.environ.get("APP", "/app"))
 from fastapi.testclient import TestClient
 import main
 
@@ -45,6 +45,15 @@ srv.shutdown(); srv.server_close()
 main._pyd_ok[main.hashlib.sha256(("A" * 43).encode()).hexdigest()] = (time.time() - 61, time.time() + 86400, "app")
 assert c.get("/v1/devices", headers=H("A" * 43)).status_code == 200, "Pyd down, known token"
 assert c.get("/v1/devices", headers=H("B" * 43)).status_code == 401, "Pyd down, unknown token"
+class Busy:   # Pyd answers, but with an error of its own: not a refusal
+    def __call__(self, *a, **k): raise urllib.error.HTTPError("", self.code, "", {}, None)
+import urllib.error, urllib.request
+real_open, busy = urllib.request.urlopen, Busy(); urllib.request.urlopen = busy
+for busy.code, want in ((429, 200), (502, 200), (403, 401)):
+    main._pyd_ok[main.hashlib.sha256(("A" * 43).encode()).hexdigest()] = (time.time() - 61, time.time() + 86400, "app")
+    assert c.get("/v1/devices", headers=H("A" * 43)).status_code == want, busy.code
+urllib.request.urlopen = real_open
+main._pyd_ok[main.hashlib.sha256(("A" * 43).encode()).hexdigest()] = (time.time() + 3600, time.time() + 86400, "app")
 # a device clock in the future is pulled back to server time
 far = main.now() + 10 * 86_400_000
 r = c.post("/v1/sync", headers=H("legacy" * 8), json={"device": "d", "changes": [{"kind": "like", "key": "x", "value": 1, "updatedAt": far}]}).json()
@@ -196,5 +205,56 @@ assert m("Harder, Better, Faster, Stronger", "Daft Punk", 226.4, [C("Daft Punk -
 assert m("Harder, Better, Faster, Stronger", "Daft Punk", 226.4, [C("Harder, Better, Faster, Stronger", 226, "Some Fan")]) is None   # who
 assert m("Hang On Me - piano version", "St. Vincent", 176, [C("St. Vincent - Hang On Me - piano version", 175)])
 assert m("Song", "Band", 200, [C("Band - Song (live)", 200)]) is None
+
+# one listen ListenBrainz refuses doesn't hold up the others
+class Picky(FakeLB):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        bad = any(not x["track_metadata"]["track_name"] for x in body["payload"])
+        self.send_response(400 if bad else 200); self.end_headers(); self.wfile.write(b"{}")
+        if not bad:
+            got.extend(x["track_metadata"]["track_name"] for x in body["payload"])
+lbs.RequestHandlerClass = Picky; got.clear()
+main.db.q("INSERT INTO tracks(id,title,artist) VALUES('lb2','','Band')")
+for i, t in enumerate(["lb1", "lb2", "lb1", "lb1"]):
+    main.db.q("INSERT INTO plays(uid,track_id,device_id,started_at,listened,duration) VALUES(?,?,?,?,200,210)", (f"p{i}", t, "d", 1_700_000_000_000 + i))
+main.lb_submit(); assert got == ["Song"] * 3 and not main.lb_pending(), got
+
+# a play that arrives late doesn't push a newer one out of the history; one without a song doesn't fail the batch
+ev = lambda uid, at, **k: {"type": "play", "uid": uid, "device": k.get("dev", "d"), "track": {"id": "hist", "title": "H", "artist": "A"}, "startedAt": at, "contextTitle": uid}
+assert c.post("/v1/events", headers=A, json=[ev("new", main.now(), dev="mac"), {"type": "play", "track": {"title": "no id"}}, ev("late", main.now() - 9_000_000)]).status_code == 200
+top = c.get("/v1/history?limit=1", headers=A).json()[0]
+assert top["track"]["id"] == "hist" and top["device"] == "mac" and top["at"] > main.now() - 60_000, top
+
+# a command goes to the newest wait of a device, not to an old one that gives up
+def wait(out, t): out.append(c.get(f"/v1/commands/wait?device=q1&timeout={t}", headers=A).json())
+old, new = [], []
+a = threading.Thread(target=wait, args=(old, 1)); a.start(); time.sleep(0.3)
+b = threading.Thread(target=wait, args=(new, 3)); b.start(); time.sleep(0.2)
+main.db.q("INSERT INTO commands(device_id,cmd,args,from_device,created_at) VALUES('q1','pause','{}','x',?)", (main.now(),))
+a.join(); b.join(); assert old == [[]] and [x["cmd"] for x in new[0]] == ["pause"], (old, new)
+
+# a disk filled by something else doesn't empty the cache of what was played this week
+main.db.q("DELETE FROM cache_files")
+for v, age in (("oldoldoldol", 30), ("newnewnewne", 1)):
+    (main.CACHE / f"{v}.m4a").write_bytes(b"x"); main.db.q("INSERT INTO cache_files VALUES(?,1,0,?,0)", (v, main.now() - age * 86_400_000))
+usage, left = main.shutil.disk_usage, lambda: {r["video_id"] for r in main.db.q("SELECT video_id FROM cache_files")}
+main.shutil.disk_usage = lambda p: type("U", (), {"free": main.MIN_FREE - 1})(); main.evict(); assert left() == {"newnewnewne"}, left()
+main.shutil.disk_usage = lambda p: type("U", (), {"free": 0})(); main.evict(); assert left() == set()
+main.shutil.disk_usage = usage
+
+# yt-dlp gets its own copy of the cookies; renewed ones come back after a run that worked, unless a newer sign-in arrived
+import asyncio, stat
+fake = main.DATA / "fake-ytdlp"
+fake.write_text("""#!/bin/sh
+while [ $# -gt 0 ]; do case $1 in --cookies) jar=$2;; -o) out=$2;; esac; shift; done
+[ "$jar" != "$COOKIES" ] && [ "$(cat $jar)" = first ] || exit 1
+echo renewed > $jar; echo audio > $out
+""")
+fake.chmod(0o755); main.YTDLP, main.PROXIES = str(fake), []
+main.COOKIES.write_text("first"); asyncio.run(main._download("cookiecooki"))
+assert main.COOKIES.read_text().strip() == "renewed" and not list(main.CACHE.glob("*.cookies"))
+at = main.COOKIES.stat().st_mtime_ns; jar = main.CACHE / "j.dl.cookies"; jar.write_text("stale"); main.keep_cookies(jar, at - 1, 0)
+assert main.COOKIES.read_text().strip() == "renewed" and not jar.exists()
 
 print("PASS")
