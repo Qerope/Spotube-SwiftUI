@@ -54,7 +54,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     private var hold = false
     private var resumeAt: Double?
     private var failures = 0
-    private struct Resolved { var url: URL; var note: String?; var key: String?; var source: String }
+    private struct Resolved { var url: URL; var note: String?; var key: String?; var source: String; var preview = false }
     private var ready: [String: Resolved] = [:]
     private var resolving: [String: Task<Resolved, Error>] = [:]
     /// `whole` is false for a preview, which is never a complete listen.
@@ -312,6 +312,8 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                     let s: StreamResult = try await src.call("stream", [arg])
                     guard let u = URL(string: s.url) else { continue }
                     let note = errs.isEmpty && src.id == srcs.first?.id ? nil : "via \(src.name)"
+                    // iTunes stands in with 30 seconds of the song, unless the song came from there
+                    if src.id == "itunes", t.extra?["preview"] == nil { return Resolved(url: u, note: note, source: src.name, preview: true) }
                     if let k = s.key, let f = AudioCache.file(k) { return Resolved(url: f, note: note, key: k, source: "Cached") }
                     if u.isFileURL { return Resolved(url: u, note: note, key: s.key, source: "yt-dlp") }
                     if let h = s.headers {
@@ -334,6 +336,10 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     /// A local file for `t` (for Downloads): resolves and fetches streamed audio into the cache.
     func localFile(for t: Track) async throws -> URL {
         let r = try await resolve(t)
+        if r.preview {
+            ready[t.id] = nil
+            throw NSError(domain: "audio", code: 3, userInfo: [NSLocalizedDescriptionKey: "Only a 30-second preview is available right now"])
+        }
         if r.url.isFileURL { return r.url }
         let f = try await AudioCache.store(r.key ?? "t-\(t.id)", from: r.url)
         ready[t.id] = Resolved(url: f, key: r.key, source: "Cached")
@@ -362,6 +368,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                 do {
                     let r = try await resolve(t, skipping: skip)
                     guard gen == generation else { return }
+                    if r.preview { ready[t.id] = nil }   // next time, look for the whole song again
                     let item = AVPlayerItem(url: r.url)
                     av.replaceCurrentItem(with: item)
                     if let start, start > 1 { await av.seek(to: .init(seconds: start, preferredTimescale: 600)) }
