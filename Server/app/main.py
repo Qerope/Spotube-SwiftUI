@@ -371,7 +371,7 @@ def take_commands(device: str) -> list[dict]:
 
 
 @app.get("/v1/commands/wait", dependencies=[Depends(auth)])
-async def wait_commands(device: str, timeout: int = 25, helper: bool = False, since: int = -1, devices: int = -1):
+async def wait_commands(request: Request, device: str, timeout: int = 25, helper: bool = False, since: int = -1, devices: int = -1):
     """Long-poll: returns as soon as a command for `device` arrives (or after `timeout` s with []).
     With `since` (the caller's sync position) it also returns when another device synced a change or `devices` (the
     caller's devices revision) is out of date, as {"commands", "seq", "devices"}; apps then sync instead of polling."""
@@ -385,7 +385,9 @@ async def wait_commands(device: str, timeout: int = 25, helper: bool = False, si
             await asyncio.wait_for(ev.wait(), min(timeout, 50))
         except asyncio.TimeoutError:
             pass
-        cmds = take_commands(device)
+        # Taking marks them done: only the wait that can still deliver them may (not one whose app left or asked again).
+        if waiters.get(device) is ev and not await request.is_disconnected():
+            cmds = take_commands(device)
     db.q("UPDATE devices SET last_seen=? WHERE id=?", (now(), device))
     return {"commands": cmds, "seq": current_seq(), "devices": rev["devices"]} if since >= 0 else cmds
 
