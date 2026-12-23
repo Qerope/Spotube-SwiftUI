@@ -131,6 +131,7 @@ enum ChunkedDownload {
     private var fetching: [String: Track] = [:]
     var active: Set<String> { Set(fetching.keys) }
     private(set) var failed: [String: String] = [:]
+    @ObservationIgnored private var tries: [String: Int] = [:]
     /// Only download on Wi-Fi (or another network that isn't metered).
     var wifiOnly = UserDefaults.standard.object(forKey: "dl.wifiOnly") as? Bool ?? true { didSet { UserDefaults.standard.set(wifiOnly, forKey: "dl.wifiOnly"); pump() } }
 
@@ -177,7 +178,7 @@ enum ChunkedDownload {
 
     func download(_ tracks: [Track]) {
         for t in tracks where wanted(t.id) && !active.contains(t.id) && !queued.contains(where: { $0.id == t.id }) {
-            failed[t.id] = nil; queued.append(t)
+            failed[t.id] = nil; tries[t.id] = nil; queued.append(t)
         }
         saveQueue()
         pump()
@@ -218,7 +219,13 @@ enum ChunkedDownload {
                     Store.save(items, "downloads")
                 } catch {
                     guard fetching[t.id] != nil else { return }
-                    if waiting != nil { queued.insert(t, at: 0) } else { failed[t.id] = error.localizedDescription }   // lost the network: later
+                    if waiting != nil { queued.insert(t, at: 0) }   // lost the network: later
+                    else if tries[t.id, default: 0] < 2 {   // a hiccup, or the phone was locked: twice more, after the others
+                        tries[t.id, default: 0] += 1
+                        if queued.isEmpty { try? await Task.sleep(for: .seconds(20)) }
+                        guard fetching[t.id] != nil else { return }
+                        queued.append(t)
+                    } else { failed[t.id] = error.localizedDescription }
                 }
                 fetching[t.id] = nil
                 saveQueue()
