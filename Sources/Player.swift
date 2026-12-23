@@ -53,6 +53,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     /// Paused by the user (or a call, or headphones pulled out), so nothing that finishes loading may start playing.
     private var hold = false
     private var resumeAt: Double?
+    private var recoveredAt: Double?   // where a stream that broke off was last picked up again
     private var failures = 0
     private struct Resolved { var url: URL; var note: String?; var key: String?; var source: String; var preview = false }
     private var ready: [String: Resolved] = [:]
@@ -73,6 +74,12 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                 guard let self, (n.object as? AVPlayerItem) === self.av.currentItem else { return }
                 self.finishSession(completed: true)
                 self.advance(auto: true)
+            }
+        }
+        NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] n in
+            MainActor.assumeIsolated {
+                guard let self, (n.object as? AVPlayerItem) === self.av.currentItem, !self.hold, !self.loading else { return }
+                self.recover()
             }
         }
         setupRemoteCommands()
@@ -234,9 +241,10 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     func pause() { hold = true; endFade(); av.pause(); playing = false; nowPlaying(); save(); publish(force: true) }
     func resume() {
         hold = false
-        guard av.currentItem != nil else { if current != nil, !loading { load() }; return }
+        guard av.currentItem != nil else { if current != nil, !loading { load(at: resumeAt) }; return }
+        if session != nil, !loading, av.currentItem?.status == .failed { recover(); return }
         if session == nil, !loading {   // the queue had ended, or the song couldn't be played: start it again
-            guard av.currentItem?.status == .readyToPlay else { load(); return }
+            guard av.currentItem?.status == .readyToPlay else { load(at: resumeAt); return }
             startSession()
             if let d = av.currentItem?.duration.seconds.nanSafe, d - av.currentTime().seconds < 1 { seek(0) }
         }
@@ -360,11 +368,25 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         return f
     }
 
-    private func load(crossfadeFrom old: AVPlayer? = nil) {
+    /// The stream broke off (long signal loss, server restart): go on from there, as the same listen.
+    private func recover() {
+        if let r = recoveredAt, abs(progress - r) < 5 {   // breaks at the same place again
+            finishSession(completed: false)
+            resumeAt = progress
+            av.replaceCurrentItem(with: nil)
+            error = Net.shared.online ? "The stream stopped" : "You're offline and this song isn't downloaded"
+            pause()
+            return
+        }
+        recoveredAt = progress
+        load(at: progress, recovering: true)
+    }
+
+    private func load(at start: Double? = nil, crossfadeFrom old: AVPlayer? = nil, recovering: Bool = false) {
         guard let t = current else { return }
-        finishSession(completed: false)
+        if !recovering { finishSession(completed: false); recoveredAt = nil }
         generation += 1
-        let gen = generation, start = old == nil ? resumeAt : nil
+        let gen = generation
         resumeAt = nil; hold = false
         error = nil; progress = start ?? 0; loading = true; source = nil
         if old != nil {
@@ -383,9 +405,10 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                     let r = try await resolve(t, skipping: skip)
                     guard gen == generation else { return }
                     if r.preview { ready[t.id] = nil }   // next time, look for the whole song again
+                    if r.preview, recovering { throw NSError(domain: "audio", code: 3, userInfo: [NSLocalizedDescriptionKey: "The stream stopped"]) }
                     let item = AVPlayerItem(url: r.url)
                     av.replaceCurrentItem(with: item)
-                    if let start, start > 1 { await av.seek(to: .init(seconds: start, preferredTimescale: 600)) }
+                    if let start, start > 1, !r.preview { await av.seek(to: .init(seconds: start, preferredTimescale: 600)) }
                     if !hold { av.play() }
                     for _ in 0..<200 where item.status == .unknown { try await Task.sleep(for: .milliseconds(100)) }
                     guard gen == generation else { return }
@@ -399,13 +422,15 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                     }
                     if hold { av.volume = volume } else { av.play(); if let old { runFade(from: old) } }
                     loading = false; playing = !hold; error = r.note; source = r.source; preview = r.preview; failures = 0
-                    startSession()
+                    if session == nil { startSession() }
                     nowPlaying(); remember(t); prefetch(); publish(force: true)
                     // Streaming from the server: keep a local copy so replays and offline listening are instant.
                     if !r.url.isFileURL, let k = r.key { let u = r.url; Task.detached { _ = try? await AudioCache.store(k, from: u) } }
                     return
                 } catch {
                     guard gen == generation else { return }
+                    finishSession(completed: false)
+                    resumeAt = start
                     endFade()
                     self.error = Net.shared.online ? error.localizedDescription : "You're offline and this song isn't downloaded"
                     loading = false; playing = false; failures += 1
@@ -438,7 +463,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     func reloadAudio(for t: Track) {
         ready[t.id] = nil
         Downloads.shared.replace(t)
-        if current?.id == t.id { resumeAt = nil; load() }
+        if current?.id == t.id { load() }
     }
 
     // MARK: Listening history + events
@@ -488,8 +513,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         guard let s = d.state, s.current != nil else { return }
         original = s.queue; queue = s.queue; index = s.index; context = s.context
         if shuffle { shuffle = false }
-        resumeAt = s.position + (s.playing ? Double(nowMs() - s.at) / 1000 : 0)
-        load()
+        load(at: s.position + (s.playing ? Double(nowMs() - s.at) / 1000 : 0))
         Cloud.shared.command(d.id, "pause")
     }
 
