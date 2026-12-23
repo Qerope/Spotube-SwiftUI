@@ -53,6 +53,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     /// Paused by the user (or a call, or headphones pulled out), so nothing that finishes loading may start playing.
     private var hold = false
     private var resumeAt: Double?
+    private var seekTo: Double?   // start of the song being loaded
     private var recoveredAt: Double?   // where a stream that broke off was last picked up again
     private var failures = 0
     private struct Resolved { var url: URL; var note: String?; var key: String?; var source: String; var preview = false }
@@ -252,7 +253,10 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         Player.onMusicStart?()
         av.play(); playing = true; nowPlaying(); publish(force: true)
     }
-    func seek(_ s: Double) { av.seek(to: .init(seconds: s, preferredTimescale: 600)); progress = s; nowPlaying() }
+    func seek(_ s: Double) {
+        guard av.currentItem != nil else { if loading { seekTo = s } else { resumeAt = s }; progress = s; nowPlaying(); return }
+        av.seek(to: .init(seconds: s, preferredTimescale: 600)); progress = s; nowPlaying()
+    }
     func skip(_ by: Double) { seek(max(0, min(progress + by, (duration ?? progress) - 1))) }
 
     func setSleep(minutes: Int?) { sleepEndOfTrack = false; sleepAt = minutes.map { Date().addingTimeInterval(Double($0) * 60) } }
@@ -386,7 +390,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         if !recovering { finishSession(completed: false); recoveredAt = nil }
         generation += 1
         let gen = generation
-        resumeAt = nil; hold = false
+        resumeAt = nil; seekTo = start; hold = false
         error = nil; progress = start ?? 0; loading = true; source = nil
         if old != nil {
             // The old song keeps playing on its own player; the next one starts silent on a fresh player.
@@ -406,7 +410,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                     if r.preview, recovering { throw NSError(domain: "audio", code: 3, userInfo: [NSLocalizedDescriptionKey: "The stream stopped"]) }
                     let item = AVPlayerItem(url: r.url)
                     av.replaceCurrentItem(with: item)
-                    if let start, start > 1, !r.preview { await av.seek(to: .init(seconds: start, preferredTimescale: 600)) }
+                    if let start = seekTo, start > 1, !r.preview { await av.seek(to: .init(seconds: start, preferredTimescale: 600)) }
                     if !hold { av.play() }
                     for _ in 0..<200 where item.status == .unknown { try await Task.sleep(for: .milliseconds(100)) }
                     guard gen == generation else { return }
@@ -433,7 +437,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                 } catch {
                     guard gen == generation else { return }
                     finishSession(completed: false)
-                    resumeAt = start
+                    resumeAt = seekTo
                     endFade()
                     self.error = Net.shared.online ? error.localizedDescription : "You're offline and this song isn't downloaded"
                     loading = false; playing = false; failures += 1
