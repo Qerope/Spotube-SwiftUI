@@ -350,17 +350,14 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         if skip.isEmpty { resolving[t.id] = task }
         defer { if skip.isEmpty { resolving[t.id] = nil } }
         let r = try await task.value
-        if r.source != "Downloaded" { ready[t.id] = r }
+        if r.source != "Downloaded", !r.preview { ready[t.id] = r }   // after a preview, look for the whole song again
         return r
     }
 
     /// A local file for `t` (for Downloads): resolves and fetches streamed audio into the cache.
     func localFile(for t: Track) async throws -> URL {
         let r = try await resolve(t)
-        if r.preview {
-            ready[t.id] = nil
-            throw NSError(domain: "audio", code: 3, userInfo: [NSLocalizedDescriptionKey: "Only a 30-second preview is available right now"])
-        }
+        if r.preview { throw NSError(domain: "audio", code: 3, userInfo: [NSLocalizedDescriptionKey: "Only a 30-second preview is available right now"]) }
         if r.source == "Downloaded" { throw NSError(domain: "audio", code: 4, userInfo: [NSLocalizedDescriptionKey: "The new version isn't available right now"]) }
         if r.url.isFileURL { return r.url }
         let f = try await AudioCache.store(r.key ?? "t-\(t.id)", from: r.url)
@@ -404,7 +401,6 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                 do {
                     let r = try await resolve(t, skipping: skip)
                     guard gen == generation else { return }
-                    if r.preview { ready[t.id] = nil }   // next time, look for the whole song again
                     if r.preview, recovering { throw NSError(domain: "audio", code: 3, userInfo: [NSLocalizedDescriptionKey: "The stream stopped"]) }
                     let item = AVPlayerItem(url: r.url)
                     av.replaceCurrentItem(with: item)
