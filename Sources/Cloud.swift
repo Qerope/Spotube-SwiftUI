@@ -109,6 +109,7 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
     @ObservationIgnored private var streamKey = UserDefaults.standard.string(forKey: "cloud.streamKey")
     @ObservationIgnored private var loops: [Task<Void, Never>] = []
     @ObservationIgnored private var syncing = false
+    @ObservationIgnored private var syncAgain = false    // asked for while one was running
     @ObservationIgnored private var syncQueued = false
     @ObservationIgnored private var statePublished: Int64 = 0
 
@@ -240,27 +241,52 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
     }
 
     func syncNow() async {
-        guard enabled, !syncing else { return }
+        guard enabled else { return }
+        if syncing { syncAgain = true; return }
         syncing = true; defer { syncing = false }
+        repeat {
+            syncAgain = false
+            do {
+                let evs = Array(events.prefix(500))
+                if !evs.isEmpty {
+                    do { try await post(evs) } catch where refused(error) {
+                        for e in evs { do { try await post([e]) } catch where refused(error) { drop([e]) } }   // one bad listen doesn't hold up the rest
+                    }
+                }
+                let sending = outbox
+                do { try await exchange(sending) } catch where refused(error) && !sending.isEmpty {
+                    try await exchange([])
+                    for c in sending { do { try await exchange([c]) } catch where refused(error) { NSLog("[Cloud] refused %@/%@", c.kind, c.key) } }   // stays in the outbox
+                }
+                lastSync = .now; status = .online
+            } catch { status = .offline(error.localizedDescription); return }
+        } while syncAgain
+    }
+
+    /// The server won't take this request as it is, now or later (as opposed to being down, or not letting us in).
+    private func refused(_ e: Error) -> Bool { (e as NSError).domain == "server" && [400, 413, 422].contains((e as NSError).code) }
+
+    private func post(_ evs: [PlayEvent]) async throws {
+        struct OK: Codable {}
+        let _: OK = try await send("POST", "/v1/events", evs)
+        drop(evs)
+    }
+    private func drop(_ evs: [PlayEvent]) {
+        let done = Set(evs.map(\.uid)); events.removeAll { done.contains($0.uid) }; Store.save(events, "events")
+    }
+
+    /// Sends `sending` and applies what other devices changed.
+    private func exchange(_ sending: [Change]) async throws {
         struct SyncIn: Codable { var device: String; var since: Int; var changes: [Change] }
         struct SyncOut: Codable { var seq: Int; var changes: [Change] }
-        struct OK: Codable {}
-        do {
-            let evs = Array(events.prefix(500))
-            if !evs.isEmpty {
-                let _: OK = try await send("POST", "/v1/events", evs)
-                let sent = Set(evs.map(\.uid)); events.removeAll { sent.contains($0.uid) }; Store.save(events, "events")
-            }
-            let sending = outbox
-            let r: SyncOut = try await send("POST", "/v1/sync", SyncIn(device: deviceID, since: since, changes: sending))
-            outbox.removeAll { c in sending.contains { $0.kind == c.kind && $0.key == c.key && $0.updatedAt == c.updatedAt } }
-            Store.save(outbox, "outbox")
-            for ch in r.changes where !outbox.contains(where: { $0.kind == ch.kind && $0.key == ch.key && $0.updatedAt > ch.updatedAt }) {
-                handlers[ch.kind]?(ch)
-            }
-            since = r.seq; UserDefaults.standard.set(since, forKey: "cloud.since")
-            lastSync = .now; status = .online
-        } catch { status = .offline(error.localizedDescription) }
+        let from = since
+        let r: SyncOut = try await send("POST", "/v1/sync", SyncIn(device: deviceID, since: from, changes: sending))
+        outbox.removeAll { c in sending.contains { $0.kind == c.kind && $0.key == c.key && $0.updatedAt == c.updatedAt } }
+        Store.save(outbox, "outbox")
+        for ch in r.changes where !outbox.contains(where: { $0.kind == ch.kind && $0.key == ch.key && $0.updatedAt > ch.updatedAt }) {
+            handlers[ch.kind]?(ch)
+        }
+        if since == from { since = r.seq; UserDefaults.standard.set(since, forKey: "cloud.since") }   // else Resync was pressed meanwhile
     }
 
     /// Forget the sync position and pull everything again (Settings → Resync).
@@ -327,11 +353,11 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
         let (d, resp) = try await URLSession.shared.data(for: r)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
-            throw err((try? JSONDecoder().decode(ServerError.self, from: d).detail) ?? "Server HTTP \(code)")
+            throw err((try? JSONDecoder().decode(ServerError.self, from: d).detail) ?? "Server HTTP \(code)", code)
         }
         return try JSONDecoder.sync.decode(T.self, from: d)
     }
-    private func err(_ s: String) -> NSError { NSError(domain: "server", code: 1, userInfo: [NSLocalizedDescriptionKey: s]) }
+    private func err(_ s: String, _ code: Int = 1) -> NSError { NSError(domain: "server", code: code, userInfo: [NSLocalizedDescriptionKey: s]) }
 }
 
 /// Network reachability (offline mode, cellular rules).
