@@ -136,7 +136,13 @@ enum ChunkedDownload {
 
     let dir: URL = {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "SpotubeLite/Downloads")
-        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); return d
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        #if os(iOS)
+        var u = d, v = URLResourceValues()   // gigabytes that can be downloaded again don't belong in the iCloud backup
+        v.isExcludedFromBackup = true
+        try? u.setResourceValues(v)
+        #endif
+        return d
     }()
 
     private init() {
