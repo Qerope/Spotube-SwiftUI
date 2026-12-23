@@ -265,9 +265,11 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         if index + 1 < queue.count { index += 1; load(); return }
         if repeatMode == .all, !queue.isEmpty { index = 0; load(); return }
         if autoplay {
+            if !auto { hold = false }
+            let gen = generation
             Task {
                 await extendWithRadio()
-                if hold { return }
+                guard gen == generation, !hold else { return }   // another song was picked, or paused meanwhile
                 if index + 1 < queue.count { index += 1; load() } else { pause() }
             }
             return
@@ -298,7 +300,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         else if let a = t.artistID, m.has("artist") { more = ((try? await m.call("artist", [a]) as ArtistPage)?.tracks) ?? [] }
         let have = Set(queue.map(\.id))
         let fresh = more.filter { !have.contains($0.id) }.prefix(15)
-        guard !fresh.isEmpty else { return }
+        guard !fresh.isEmpty, queue.contains(where: { $0.id == t.id }) else { return }   // the queue may be another one by now
         queue += fresh; original += fresh; save(); warm()
     }
 
