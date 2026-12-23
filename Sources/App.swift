@@ -34,6 +34,7 @@ import AVFoundation
             return nil
         }
         #else
+        _ = Player.shared   // a widget button starts the app without a window
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in flush() }
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Task { await Cloud.shared.hello(); await Cloud.shared.syncNow() } }
