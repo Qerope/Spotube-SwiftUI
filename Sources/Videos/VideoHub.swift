@@ -117,7 +117,7 @@ import MediaPlayer
     // MARK: Playback
 
     func play(_ v: YTVideo) {
-        if Player.shared.playing { Player.shared.pause() }
+        if Player.shared.playing || Player.shared.loading { Player.shared.pause() }
         current = v; stream = nil; error = nil; skipped = nil; segments = []
         player.replaceCurrentItem(with: nil)
         takeControls()

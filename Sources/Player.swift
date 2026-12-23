@@ -191,7 +191,6 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         if shuffle { var rest = tracks; let first = rest.remove(at: i); queue = [first] + rest.shuffled(); index = 0 }
         else { queue = tracks; index = i }
         failures = 0
-        Player.onMusicStart?()
         load()
     }
     func playShuffled(_ tracks: [Track], context: PlayContext? = nil) {
@@ -393,6 +392,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         generation += 1
         let gen = generation
         resumeAt = nil; seekTo = start; hold = false
+        Player.onMusicStart?()
         stayAwake(); activate()
         error = nil; progress = start ?? 0; loading = true; source = nil
         if old != nil {
