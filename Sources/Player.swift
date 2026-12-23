@@ -24,8 +24,9 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     /// Crossfade length in seconds (0 = off). Like Apple Music, it only applies when songs advance on their own.
     var crossfade = UserDefaults.standard.object(forKey: "crossfade") as? Double ?? 6 { didSet { UserDefaults.standard.set(crossfade, forKey: "crossfade") } }
     /// Play order (shuffled when shuffle is on); `original` keeps the source order.
-    var queue: [Track] = []
-    private var original: [Track] = []
+    var queue: [Track] = [] { didSet { queueSaved = false } }
+    private var original: [Track] = [] { didSet { queueSaved = false } }
+    @ObservationIgnored private var queueSaved = false
     var index = 0
     var playing = false
     var progress = 0.0
@@ -562,20 +563,24 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
 
     // MARK: Persistence
 
+    /// In "player"; written when it changes, as it can be thousands of songs.
+    private struct Queue: Codable { var queue: [Track]; var original: [Track] }
+    /// In "player-now", written every few seconds. Older versions had these in "player" too.
     private struct State: Codable {
-        var queue: [Track]; var original: [Track]; var index: Int; var progress: Double
+        var index: Int; var progress: Double
         var shuffle: Bool; var repeatMode: RepeatMode; var autoplay: Bool; var volume: Float; var context: PlayContext?
         var session: Session?
     }
     private func save() {
         guard !restoring else { return }
-        Store.save(State(queue: queue, original: original, index: index, progress: progress, shuffle: shuffle,
-                         repeatMode: repeatMode, autoplay: autoplay, volume: volume, context: context, session: session), "player")
+        if !queueSaved { Store.save(Queue(queue: queue, original: original), "player"); queueSaved = true }
+        Store.save(State(index: index, progress: progress, shuffle: shuffle,
+                         repeatMode: repeatMode, autoplay: autoplay, volume: volume, context: context, session: session), "player-now")
     }
     private func restore() {
-        guard let s = Store.load(State.self, "player") else { return }
+        guard let q = Store.load(Queue.self, "player"), let s = Store.load(State.self, "player-now") ?? Store.load(State.self, "player") else { return }
         restoring = true; defer { restoring = false }   // setting shuffle would shuffle again
-        queue = s.queue; original = s.original; index = s.index; shuffle = s.shuffle
+        queue = q.queue; original = q.original; index = s.index; shuffle = s.shuffle
         repeatMode = s.repeatMode; autoplay = s.autoplay; volume = s.volume; context = s.context
         progress = s.progress; resumeAt = s.progress > 1 ? s.progress : nil
         if let l = s.session { log(l, completed: false, skipped: false, ended: l.started.addingTimeInterval(l.listened)) }   // playing when the app was closed
