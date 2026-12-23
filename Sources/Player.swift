@@ -167,7 +167,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         if playing, av.rate > 0, dt < 2 { session?.listened += dt }
         if let s = sleepAt, now >= s { sleepAt = nil; pause() }
         if Int(seconds * 2) % 20 == 0 { save() }
-        if Int(seconds * 2) % 30 == 0 { publish() }
+        if Int(seconds * 2) % 60 == 0 { publish() }
     }
 
     // MARK: Queue control
@@ -440,11 +440,13 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
 
     // MARK: Handoff
 
+    private var published: Int64 = 0
     private func publish(force: Bool = false) {
-        guard current != nil else { return }
-        let lo = max(0, index - 30), hi = min(queue.count, index + 120)
-        Cloud.shared.publish(RemoteState(queue: Array(queue[lo..<hi]), index: index - lo, position: progress, playing: playing, context: context,
-                                         at: force ? nowMs() : nowMs() / 15000 * 15000))
+        guard current != nil, force || nowMs() - published > 5000 else { return }
+        published = nowMs()
+        // shortcut: 50 songs back and 250 ahead go to other devices, every 30 s; send the queue apart from the position for more
+        let lo = max(0, index - 50), hi = min(queue.count, index + 250)
+        Cloud.shared.publish(RemoteState(queue: Array(queue[lo..<hi]), index: index - lo, position: progress, playing: playing, context: context, at: published))
     }
     /// Continue what another device is playing, and pause it there.
     func takeOver(_ d: Device) {
