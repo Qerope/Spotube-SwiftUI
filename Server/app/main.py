@@ -464,7 +464,7 @@ class Event(BaseModel):
 def events(evs: list[Event]):
     with db.tx() as c:
         for e in evs:
-            if e.type == "play" and e.track:
+            if e.type == "play" and e.track and e.track.get("id"):   # one without a song can't be kept, and mustn't fail the rest
                 upsert_track(c, e.track)
                 c.execute("""INSERT OR IGNORE INTO plays(uid,track_id,device_id,started_at,ended_at,listened,duration,completed,skipped,
                   source,context_id,context_title,context_art,shuffle,repeat,autoplay,tz_offset) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
