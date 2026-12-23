@@ -41,6 +41,7 @@ gh api user --silent >/dev/null 2>&1 || fail "Not logged in to GitHub. Run: gh a
 
 # --- Version -----------------------------------------------------------------------------
 git fetch --tags --quiet origin 2>/dev/null || true
+git merge-base --is-ancestor origin/master HEAD || fail "This checkout is behind GitHub: git pull first"
 if [[ -z "$VERSION" ]]; then
   LATEST=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
   if [[ -z "$LATEST" ]]; then VERSION="1.0.0"
@@ -65,7 +66,7 @@ BUILD_NUMBER=$(git rev-list --count HEAD)
 # Never ship the server token in public release assets: pair devices with the QR code in Settings instead.
 # The project references the file, so an empty placeholder takes its place during the build.
 if [[ -f Config/server.json ]]; then mv Config/server.json Config/server.json.local; trap 'mv Config/server.json.local Config/server.json' EXIT; fi
-echo '{}' > Config/server.json
+mkdir -p Config; echo '{}' > Config/server.json
 xcodegen -q
 build() { # $1 = destination, $2 = log name, rest = extra settings
   local dest="$1" log="$BUILD_DIR/$2.log"; shift 2
