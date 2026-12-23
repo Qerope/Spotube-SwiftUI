@@ -179,11 +179,15 @@ def pyd_token_ok(tok: str, ip: str) -> str | None:
             new = d["kind"]
             if new == "mcp" and d.get("mcp_scope") is not None and "music" not in d["mcp_scope"].split(","):
                 new = "mcp-read"   # an agent token without the music family: no commands
-    except urllib.error.HTTPError:
-        _pyd_ok.pop(h, None)
-        return None
-    except Exception:  # noqa: Pyd restarting or down: a token it accepted in the last day keeps working
-        return kind if t < until else None
+    except Exception as e:  # noqa
+        if isinstance(e, urllib.error.HTTPError) and e.code in (401, 403):
+            _pyd_ok.pop(h, None)
+            return None
+        # Pyd restarting, down or busy: a token it accepted in the last day keeps working, and isn't asked about for 10 s
+        if not kind or t >= until:
+            return None
+        _pyd_ok[h] = (time.time() - 50, until, kind)
+        return kind
     if new not in ("app", "lyd", "mcp", "mcp-read"):
         return None
     _pyd_ok[h] = (t, t + 86400, new)
