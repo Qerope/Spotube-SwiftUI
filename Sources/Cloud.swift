@@ -342,7 +342,7 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
     @ObservationIgnored private let monitor = NWPathMonitor()
     private init() {
         monitor.pathUpdateHandler = { p in
-            Task { @MainActor in Net.shared.online = p.status == .satisfied; Net.shared.expensive = p.isExpensive }
+            Task { @MainActor in Net.shared.online = p.status == .satisfied; Net.shared.expensive = p.isExpensive; Downloads.shared.pump() }
         }
         monitor.start(queue: .global(qos: .utility))
     }

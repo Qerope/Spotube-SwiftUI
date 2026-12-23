@@ -119,16 +119,28 @@ enum ChunkedDownload {
     enum State: Equatable { case none, queued, downloading, done, failed(String) }
 
     private(set) var items: [String: Item] = Store.load([String: Item].self, "downloads") ?? [:]
-    private(set) var queued: [Track] = []
-    private(set) var active: Set<String> = []
+    /// Kept on disk with the songs being fetched, so a download goes on after the app was closed.
+    private(set) var queued: [Track] = Store.load([Track].self, "download-queue") ?? []
+    private var fetching: [String: Track] = [:]
+    var active: Set<String> { Set(fetching.keys) }
     private(set) var failed: [String: String] = [:]
-    /// Only download on Wi-Fi (iOS).
-    var wifiOnly = UserDefaults.standard.object(forKey: "dl.wifiOnly") as? Bool ?? true { didSet { UserDefaults.standard.set(wifiOnly, forKey: "dl.wifiOnly") } }
+    /// Only download on Wi-Fi (or another network that isn't metered).
+    var wifiOnly = UserDefaults.standard.object(forKey: "dl.wifiOnly") as? Bool ?? true { didSet { UserDefaults.standard.set(wifiOnly, forKey: "dl.wifiOnly"); pump() } }
 
     let dir: URL = {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "SpotubeLite/Downloads")
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); return d
     }()
+
+    private init() {
+        // a file that's gone isn't downloaded any more
+        items = items.filter { FileManager.default.fileExists(atPath: dir.appending(path: $0.value.file).path) }
+        queued.removeAll { items[$0.id] != nil }
+        _ = Net.shared   // calls pump() once it knows the network
+    }
+
+    /// Why queued songs aren't being fetched, if they aren't.
+    var waiting: String? { !Net.shared.online ? "Waiting for a connection" : wifiOnly && Net.shared.expensive ? "Waiting for Wi-Fi" : nil }
 
     var tracks: [Track] { items.values.sorted { $0.at > $1.at }.map(\.track) }
     var totalBytes: Int64 { items.values.reduce(0) { $0 + $1.bytes } }
@@ -151,14 +163,16 @@ enum ChunkedDownload {
         for t in tracks where items[t.id] == nil && !active.contains(t.id) && !queued.contains(where: { $0.id == t.id }) {
             failed[t.id] = nil; queued.append(t)
         }
+        saveQueue()
         pump()
     }
-    func cancelAll() { queued = [] }
+    func cancelAll() { queued = []; saveQueue() }
+    private func saveQueue() { Store.save(Array(fetching.values) + queued, "download-queue") }
 
-    private func pump() {
-        while active.count < 2, !queued.isEmpty {
+    func pump() {
+        while waiting == nil, fetching.count < 2, !queued.isEmpty {
             let t = queued.removeFirst()
-            active.insert(t.id)
+            fetching[t.id] = t
             Task {
                 do {
                     let src = try await Player.shared.localFile(for: t)
@@ -169,8 +183,11 @@ enum ChunkedDownload {
                     let size = (try? dst.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) } ?? 0
                     items[t.id] = Item(track: t, file: name, bytes: size, at: .now)
                     Store.save(items, "downloads")
-                } catch { failed[t.id] = error.localizedDescription }
-                active.remove(t.id)
+                } catch {
+                    if waiting != nil { queued.insert(t, at: 0) } else { failed[t.id] = error.localizedDescription }   // lost the network: later
+                }
+                fetching[t.id] = nil
+                saveQueue()
                 pump()
             }
         }

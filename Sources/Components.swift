@@ -187,8 +187,8 @@ struct TrackMenu: View {
         } label: { Label("Add to Playlist", systemImage: "text.badge.plus") }
         switch dl.state(t) {
         case .done: Button(role: .destructive) { dl.remove([t.id]) } label: { Label("Remove Download", systemImage: "trash") }
-        case .queued, .downloading: Label("Downloading…", systemImage: "arrow.down.circle.dotted")
-        default: Button { dl.download([t]) } label: { Label("Download", systemImage: "arrow.down.circle") }
+        case .queued, .downloading: Label(dl.state(t) == .queued ? dl.waiting ?? "Downloading…" : "Downloading…", systemImage: "arrow.down.circle.dotted")
+        default: Button { dl.download([t]); if let w = dl.waiting { router.flash(w) } } label: { Label("Download", systemImage: "arrow.down.circle") }
         }
         if let playlistID { Button(role: .destructive) { lib.remove([t.id], from: playlistID) } label: { Label("Remove from Playlist", systemImage: "minus.circle") } }
         Divider()
@@ -257,7 +257,7 @@ struct CollectionMenu: View {
                 lib.isSaved(c) ? Label("Remove from Library", systemImage: "minus.circle") : Label("Add to Library", systemImage: "plus.circle")
             }
         }
-        Button { load { dl.download($0); router.flash("Downloading \($0.count) songs") } } label: { Label("Download", systemImage: "arrow.down.circle") }
+        Button { load { dl.download($0); router.flash(dl.waiting ?? "Downloading \($0.count) songs") } } label: { Label("Download", systemImage: "arrow.down.circle") }
         Button { load { router.addToPlaylist = $0 } } label: { Label("Add to Playlist…", systemImage: "text.badge.plus") }
         if c.isArtist { Button { player.startRadio(Track(id: "seed", title: c.title, artist: c.title, extra: ["artistUri": c.id])) } label: { Label("Start Station", systemImage: "dot.radiowaves.left.and.right") } }
         if let u = c.shareURL {
@@ -346,12 +346,13 @@ struct CapsuleButton: ButtonStyle {
 struct DownloadButton: View {
     let tracks: [Track]
     @Environment(Downloads.self) var dl
+    @Environment(Router.self) var router
     @State private var confirm = false
     var body: some View {
         let done = tracks.filter { dl.items[$0.id] != nil }.count
         let busy = tracks.contains { dl.state($0) == .downloading || dl.state($0) == .queued }
         Button {
-            if done == tracks.count { confirm = true } else { dl.download(tracks) }
+            if done == tracks.count { confirm = true } else { dl.download(tracks); if let w = dl.waiting { router.flash(w) } }
         } label: {
             if busy { ProgressView(value: Double(done), total: Double(max(tracks.count, 1))).progressViewStyle(.circular).controlSize(.small) }
             else { LPIcon(done == tracks.count && done > 0 ? "check" : "download", size: 24).frame(width: 44, height: 44) }
