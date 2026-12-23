@@ -398,7 +398,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         nowPlaying(); save()
         Task { try? await Task.sleep(for: .seconds(1)); if gen == generation { warm() } }
         Task {
-            var skip = Set<String>()
+            var skip = Set<String>(), again = false
             while gen == generation {
                 do {
                     let r = try await resolve(t, skipping: skip)
@@ -414,7 +414,12 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                         // Broken file/stream: drop it and try the remaining sources.
                         if r.url.isFileURL, r.source != "Downloaded" { try? FileManager.default.removeItem(at: r.url) }
                         ready[t.id] = nil
-                        if r.source == "Downloaded" { skip.insert("download"); continue }
+                        if r.source == "Downloaded" {
+                            if item.status == .failed { Downloads.shared.replace(t) }
+                            skip.insert("download"); continue
+                        }
+                        // A bad copy is gone now, and a dead stream may have a good one: the same source once more.
+                        if !again, r.url.isFileURL || r.key.flatMap(AudioCache.file) != nil { again = true; continue }
                         if let first = sources.first(where: { !skip.contains($0.id) }) { skip.insert(first.id) } else { throw item.error ?? URLError(.cannotDecodeContentData) }
                         continue
                     }
