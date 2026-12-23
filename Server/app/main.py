@@ -492,9 +492,9 @@ def track_plays():
 @app.get("/v1/history", dependencies=[Depends(auth)])
 def history(limit: int = 100):
     """Most recent listens across all devices, one row per track (latest first)."""
-    rows = db.q("""SELECT t.*, p.started_at, p.device_id, p.context_id, p.context_title, p.context_art FROM plays p
-      JOIN tracks t ON t.id=p.track_id
-      WHERE p.id IN (SELECT max(id) FROM plays GROUP BY track_id) ORDER BY p.started_at DESC LIMIT ?""", (min(limit, 1000),))
+    # by time, not id: a device that was offline sends its plays late (with max(), SQLite takes the other columns from that row)
+    rows = db.q("""SELECT t.*, max(p.started_at) started_at, p.device_id, p.context_id, p.context_title, p.context_art FROM plays p
+      JOIN tracks t ON t.id=p.track_id GROUP BY p.track_id ORDER BY max(p.started_at) DESC LIMIT ?""", (min(limit, 1000),))
     return [{"track": track_row(r), "at": r["started_at"], "device": r["device_id"],
              "context": {"id": r["context_id"], "title": r["context_title"], "art": r["context_art"]} if r["context_id"] else None}
             for r in rows]
