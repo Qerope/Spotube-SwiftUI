@@ -2,7 +2,7 @@
 import json, os, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 d = tempfile.mkdtemp()
-os.environ.update(DATA_DIR=d, SPOTUBE_TOKEN="legacy" * 8, PYD_URL="http://127.0.0.1:18771")
+os.environ.update(DATA_DIR=d, SPOTUBE_TOKEN="legacy" * 8, PYD_URL="http://127.0.0.1:28771")
 KINDS = {"A" * 43: "app", "L" * 43: "lyd", "Q" * 43: "qued", "M" * 43: "mcp", "R" * 43: "mcp"}
 pyd_up = True
 
@@ -16,7 +16,7 @@ class FakePyd(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
 
-srv = HTTPServer(("127.0.0.1", 18771), FakePyd)
+srv = HTTPServer(("127.0.0.1", 28771), FakePyd)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 sys.path.insert(0, os.environ.get("APP", "/app"))
 from fastapi.testclient import TestClient
@@ -179,8 +179,8 @@ class FakeLB(BaseHTTPRequestHandler):
         if lb_status[0] == 200:
             got.append((self.headers["authorization"], body))
     def log_message(self, *a): pass
-lbs = HTTPServer(("127.0.0.1", 18772), FakeLB); threading.Thread(target=lbs.serve_forever, daemon=True).start()
-main.LB_URL, main.LB_TOKEN = "http://127.0.0.1:18772", "tok"
+lbs = HTTPServer(("127.0.0.1", 28772), FakeLB); threading.Thread(target=lbs.serve_forever, daemon=True).start()
+main.LB_URL, main.LB_TOKEN = "http://127.0.0.1:28772", "tok"
 main.db.q("INSERT INTO meta VALUES('lb_last', (SELECT max(id) FROM plays))")
 main.db.q("INSERT OR REPLACE INTO tracks(id,title,artist,album) VALUES('lb1','Song','Band','Record')")
 for uid, listened in (("lbA", 200.0), ("lbB", 10.0), ("lbC", 110.0)):
