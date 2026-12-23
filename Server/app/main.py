@@ -576,11 +576,14 @@ def cache_info():
 
 
 def evict(keep: str = ""):
-    """Drop least-recently-streamed files until under the cap and the disk keeps MIN_FREE free."""
+    """Drop least-recently-streamed files until under the cap and the disk keeps MIN_FREE free. When something else
+    fills the disk, songs streamed in the last week stay, until it's nearly full."""
     total = db.one("SELECT coalesce(sum(bytes),0) b FROM cache_files")["b"]
-    for r in db.q("SELECT video_id, bytes FROM cache_files ORDER BY last_access ASC"):
-        if (not CACHE_LIMIT or total <= CACHE_LIMIT) and shutil.disk_usage(CACHE).free >= MIN_FREE:
-            break
+    for r in db.q("SELECT video_id, bytes, last_access FROM cache_files ORDER BY last_access ASC"):
+        if not CACHE_LIMIT or total <= CACHE_LIMIT:
+            free = shutil.disk_usage(CACHE).free
+            if free >= MIN_FREE or (free >= MIN_FREE / 4 and (r["last_access"] or 0) > now() - 7 * 86_400_000):
+                break
         if r["video_id"] == keep or r["video_id"] in inflight:
             continue
         (CACHE / f"{r['video_id']}.m4a").unlink(missing_ok=True)
