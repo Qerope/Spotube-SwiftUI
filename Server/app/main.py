@@ -782,21 +782,36 @@ def lb_pending(limit: int = 100) -> list[sqlite3.Row]:
 
 
 def lb_submit() -> int:
-    """Sends the next batch of listens; returns how many. The position only moves after ListenBrainz accepted them."""
+    """Sends the next batch of listens; returns how many. The position only moves past listens ListenBrainz took, or
+    refused one by one (one it doesn't like must not hold up all the later ones)."""
     rows = lb_pending()
-    if not rows:
-        return 0
-    import urllib.request
-    payload = [{"listened_at": int(r["started_at"] // 1000), "track_metadata": {
+    if rows:
+        lb_send(rows)
+    return len(rows)
+
+
+def lb_send(rows: list[sqlite3.Row]):
+    import urllib.error, urllib.request
+    payload = [{"listened_at": int((r["started_at"] or 0) // 1000), "track_metadata": {
         "artist_name": r["artist"], "track_name": r["title"], **({"release_name": r["album"]} if r["album"] else {}),
         "additional_info": {"media_player": "Lyd", **({"duration_ms": int(r["duration"] * 1000)} if r["duration"] else {})}}} for r in rows]
     req = urllib.request.Request(f"{LB_URL}/1/submit-listens", method="POST", data=json.dumps(
         {"listen_type": "import" if len(rows) > 1 else "single", "payload": payload}).encode(),
         headers={"Authorization": f"Token {LB_TOKEN}", "Content-Type": "application/json"})
-    urllib.request.urlopen(req, timeout=30).read()
+    sent = len(rows)
+    try:
+        urllib.request.urlopen(req, timeout=30).read()
+    except urllib.error.HTTPError as e:
+        if e.code != 400:
+            raise
+        if len(rows) > 1:
+            lb_send(rows[:len(rows) // 2])
+            lb_send(rows[len(rows) // 2:])
+            return
+        sent = 0
+        log.warning("listenbrainz refused play %s: %s", rows[0]["id"], e.read()[:200])
     db.q("INSERT OR REPLACE INTO meta VALUES('lb_last', ?)", (str(rows[-1]["id"]),))
-    lb["sent"] += len(rows); lb["last_ok"] = now(); lb["last_error"] = ""
-    return len(rows)
+    lb["sent"] += sent; lb["last_ok"] = now(); lb["last_error"] = ""
 
 
 async def lb_loop():
