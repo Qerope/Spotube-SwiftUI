@@ -303,6 +303,10 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     /// Offline-first: downloaded file → locally cached file → audio plugins (local yt-dlp, the server, direct).
     private func resolve(_ t: Track, skipping skip: Set<String> = []) async throws -> Resolved {
         if !skip.contains("download"), let f = Downloads.shared.file(for: t.id) { return Resolved(url: f, key: nil, source: "Downloaded") }
+        if skip.isEmpty, var r = ready[t.id], !r.url.isFileURL, let k = r.key, let f = AudioCache.file(k) {   // fetched since
+            r.url = f; r.source = "Cached"; ready[t.id] = r
+            return r
+        }
         if skip.isEmpty, let r = ready[t.id], !r.url.isFileURL || FileManager.default.fileExists(atPath: r.url.path) { return r }
         if skip.isEmpty, let task = resolving[t.id] { return try await task.value }
         let srcs = sources.filter { !skip.contains($0.id) }
