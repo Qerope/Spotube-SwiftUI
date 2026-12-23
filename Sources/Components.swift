@@ -188,6 +188,7 @@ struct TrackMenu: View {
         switch dl.state(t) {
         case .done: Button(role: .destructive) { dl.remove([t.id]) } label: { Label("Remove Download", systemImage: "trash") }
         case .queued, .downloading: Label(dl.state(t) == .queued ? dl.waiting ?? "Downloading…" : "Downloading…", systemImage: "arrow.down.circle.dotted")
+            Button(role: .destructive) { dl.cancel([t.id]) } label: { Label("Cancel Download", systemImage: "xmark.circle") }
         default: Button { dl.download([t]); if let w = dl.waiting { router.flash(w) } } label: { Label("Download", systemImage: "arrow.down.circle") }
         }
         if let playlistID { Button(role: .destructive) { lib.remove([t.id], from: playlistID) } label: { Label("Remove from Playlist", systemImage: "minus.circle") } }
@@ -348,17 +349,22 @@ struct DownloadButton: View {
     @Environment(Downloads.self) var dl
     @Environment(Router.self) var router
     @State private var confirm = false
+    @State private var confirmCancel = false
     var body: some View {
         let done = tracks.filter { dl.items[$0.id] != nil }.count
         let busy = tracks.contains { dl.state($0) == .downloading || dl.state($0) == .queued }
         Button {
-            if done == tracks.count { confirm = true } else { dl.download(tracks); if let w = dl.waiting { router.flash(w) } }
+            if busy { confirmCancel = true } else if done == tracks.count { confirm = true } else { dl.download(tracks); if let w = dl.waiting { router.flash(w) } }
         } label: {
             if busy { ProgressView(value: Double(done), total: Double(max(tracks.count, 1))).progressViewStyle(.circular).controlSize(.small) }
             else { LPIcon(done == tracks.count && done > 0 ? "check" : "download", size: 24).frame(width: 44, height: 44) }
         }
         .help(done == tracks.count && done > 0 ? "Downloaded" : "Download")
         .disabled(tracks.isEmpty)
+        .confirmationDialog("Cancel the remaining downloads?", isPresented: $confirmCancel) {
+            Button("Cancel Downloads", role: .destructive) { dl.cancel(Set(tracks.map(\.id))) }
+            Button("Keep Downloading", role: .cancel) {}
+        }
         .confirmationDialog("Remove \(tracks.count) downloaded songs?", isPresented: $confirm) {
             Button("Remove Downloads", role: .destructive) { dl.remove(tracks.map(\.id)) }
         }

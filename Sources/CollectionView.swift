@@ -231,6 +231,7 @@ struct CollectionView: View {
             Button(role: .destructive) { confirmDelete = true } label: { Label("Delete Playlist", systemImage: "trash") }
         }
         if c.type == .history { Button(role: .destructive) { player.clearHistory() } label: { Label("Clear History", systemImage: "trash") } }
+        if c.type == .downloads, !dl.queued.isEmpty || !dl.active.isEmpty { Button(role: .destructive) { dl.cancelAll() } label: { Label("Cancel Downloads", systemImage: "xmark.circle") } }
         if c.type == .downloads, !tracks.isEmpty { Button(role: .destructive) { dl.removeAll() } label: { Label("Remove All Downloads", systemImage: "trash") } }
     }
 

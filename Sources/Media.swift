@@ -166,7 +166,13 @@ enum ChunkedDownload {
         saveQueue()
         pump()
     }
-    func cancelAll() { queued = []; saveQueue() }
+    func cancel(_ ids: Set<String>) {
+        queued.removeAll { ids.contains($0.id) }
+        for id in ids { fetching[id] = nil }
+        saveQueue()
+        pump()
+    }
+    func cancelAll() { cancel(Set(queued.map(\.id)).union(active)) }
     private func saveQueue() { Store.save(Array(fetching.values) + queued, "download-queue") }
 
     func pump() {
@@ -176,6 +182,7 @@ enum ChunkedDownload {
             Task {
                 do {
                     let src = try await Player.shared.localFile(for: t)
+                    guard fetching[t.id] != nil else { return }   // cancelled
                     let name = t.id.replacingOccurrences(of: "/", with: "_") + ".m4a"
                     let dst = dir.appending(path: name)
                     try? FileManager.default.removeItem(at: dst)
@@ -184,6 +191,7 @@ enum ChunkedDownload {
                     items[t.id] = Item(track: t, file: name, bytes: size, at: .now)
                     Store.save(items, "downloads")
                 } catch {
+                    guard fetching[t.id] != nil else { return }
                     if waiting != nil { queued.insert(t, at: 0) } else { failed[t.id] = error.localizedDescription }   // lost the network: later
                 }
                 fetching[t.id] = nil
