@@ -230,9 +230,10 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     }
     func cycleRepeat() { repeatMode = RepeatMode.allCases[(RepeatMode.allCases.firstIndex(of: repeatMode)! + 1) % 3] }
 
-    func toggle() { playing ? pause() : resume() }
-    func pause() { endFade(); av.pause(); playing = false; nowPlaying(); save(); publish(force: true) }
+    func toggle() { playing || (loading && !hold) ? pause() : resume() }
+    func pause() { hold = true; endFade(); av.pause(); playing = false; nowPlaying(); save(); publish(force: true) }
     func resume() {
+        hold = false
         guard av.currentItem != nil else { if current != nil, !loading { load() }; return }
         if sleepAt.map({ $0 < .now }) == true { sleepAt = nil }
         Player.onMusicStart?()
@@ -253,6 +254,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         if autoplay {
             Task {
                 await extendWithRadio()
+                if hold { return }
                 if index + 1 < queue.count { index += 1; load() } else { pause() }
             }
             return
@@ -351,7 +353,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         finishSession(completed: false)
         generation += 1
         let gen = generation, start = old == nil ? resumeAt : nil
-        resumeAt = nil
+        resumeAt = nil; hold = false
         error = nil; progress = start ?? 0; loading = true; source = nil
         if old != nil {
             // The old song keeps playing on its own player; the next one starts silent on a fresh player.
@@ -372,7 +374,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                     let item = AVPlayerItem(url: r.url)
                     av.replaceCurrentItem(with: item)
                     if let start, start > 1 { await av.seek(to: .init(seconds: start, preferredTimescale: 600)) }
-                    av.play()
+                    if !hold { av.play() }
                     for _ in 0..<200 where item.status == .unknown { try await Task.sleep(for: .milliseconds(100)) }
                     guard gen == generation else { return }
                     guard item.status == .readyToPlay else {
@@ -382,9 +384,9 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                         if let first = sources.first(where: { !skip.contains($0.id) }) { skip.insert(first.id) } else { throw item.error ?? URLError(.cannotDecodeContentData) }
                         continue
                     }
-                    if let old { runFade(from: old) }
-                    loading = false; playing = true; error = r.note; source = r.source; failures = 0
-                    session = Session(track: t, source: r.source, context: context)
+                    if hold { av.volume = volume } else { av.play(); if let old { runFade(from: old) } }
+                    loading = false; playing = !hold; error = r.note; source = r.source; preview = r.preview; failures = 0
+                    startSession()
                     nowPlaying(); remember(t); prefetch(); publish(force: true)
                     // Streaming from the server: keep a local copy so replays and offline listening are instant.
                     if !r.url.isFileURL, let k = r.key { let u = r.url; Task.detached { _ = try? await AudioCache.store(k, from: u) } }
@@ -396,8 +398,8 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                     loading = false; playing = false; failures += 1
                     nowPlaying()
                     // Like Apple Music: skip songs that can't be played (but don't spin through a whole queue).
-                    if failures < 4, index + 1 < queue.count {
-                        Task { try? await Task.sleep(for: .seconds(1.5)); if gen == generation { index += 1; load() } }
+                    if !hold, failures < 4, index + 1 < queue.count {
+                        Task { try? await Task.sleep(for: .seconds(1.5)); if gen == generation, !hold { index += 1; load() } }
                     }
                     return
                 }
@@ -532,6 +534,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     }
 
     #if os(iOS)
+    private var interrupted = false   // by a call: only what was playing goes on afterwards
     private func setupAudioSession() {
         let s = AVAudioSession.sharedInstance()
         try? s.setCategory(.playback, mode: .default, policy: .longFormAudio)
@@ -539,8 +542,10 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             MainActor.assumeIsolated {
                 guard let self, let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
-                if type == .began { self.playing = false; self.nowPlaying() }
-                else if let o = n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt, AVAudioSession.InterruptionOptions(rawValue: o).contains(.shouldResume) {
+                if type == .began {
+                    self.interrupted = self.playing || (self.loading && !self.hold)
+                    self.hold = true; self.playing = false; self.nowPlaying()
+                } else if self.interrupted, let o = n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt, AVAudioSession.InterruptionOptions(rawValue: o).contains(.shouldResume) {
                     try? AVAudioSession.sharedInstance().setActive(true); self.resume()
                 }
             }
