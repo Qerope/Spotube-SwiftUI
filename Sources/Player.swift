@@ -34,7 +34,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     /// Where the current song comes from: Downloaded, Cached, Server, yt-dlp, …
     var source: String?
     var context: PlayContext?
-    var shuffle = false { didSet { if shuffle != oldValue { applyShuffle() } } }
+    var shuffle = false { didSet { if shuffle != oldValue, !restoring { applyShuffle() } } }
     var repeatMode: RepeatMode = .off { didSet { save(); updateRemoteModes() } }
     var autoplay = true { didSet { save() } }
     var volume: Float = 1 { didSet { if fadeTask == nil { av.volume = volume }; save() } }
@@ -49,6 +49,9 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     var history: [Track] = Store.load([Track].self, "history") ?? []
 
     private var generation = 0
+    private var restoring = false
+    /// Paused by the user (or a call, or headphones pulled out), so nothing that finishes loading may start playing.
+    private var hold = false
     private var resumeAt: Double?
     private var failures = 0
     private struct Resolved { var url: URL; var note: String?; var key: String?; var source: String }
@@ -456,11 +459,13 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         var shuffle: Bool; var repeatMode: RepeatMode; var autoplay: Bool; var volume: Float; var context: PlayContext?
     }
     private func save() {
+        guard !restoring else { return }
         Store.save(State(queue: queue, original: original, index: index, progress: progress, shuffle: shuffle,
                          repeatMode: repeatMode, autoplay: autoplay, volume: volume, context: context), "player")
     }
     private func restore() {
         guard let s = Store.load(State.self, "player") else { return }
+        restoring = true; defer { restoring = false }   // setting shuffle would shuffle again
         queue = s.queue; original = s.original; index = s.index; shuffle = s.shuffle
         repeatMode = s.repeatMode; autoplay = s.autoplay; volume = s.volume; context = s.context
         progress = s.progress; resumeAt = s.progress > 1 ? s.progress : nil
