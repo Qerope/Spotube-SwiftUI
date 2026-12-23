@@ -26,5 +26,6 @@ V=/etc/nginx/sites-enabled/qerope.me
 # The vhost itself is kept in Hamed-Toolkit/server (mirror of the server config); this only checks it.
 grep -q "snippets/spotube.conf" "$V" || { echo "$V does not include snippets/spotube.conf; add it there (see Hamed-Toolkit/server)"; exit 1; }
 sudo nginx -t && sudo systemctl reload nginx
-for i in $(seq 30); do curl -fs http://127.0.0.1:8770/health && break; sleep 1; done; echo
+for i in $(seq 30); do curl -fs http://127.0.0.1:8770/health && { echo; exit 0; }; sleep 1; done
+echo "Lyd doesn't answer after 30 s. Its log:"; docker compose logs --tail 30; exit 1
 REMOTE
