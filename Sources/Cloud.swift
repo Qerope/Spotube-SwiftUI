@@ -137,6 +137,12 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
         token = Cloud.loadToken() ?? bundled?.token ?? ""
         if let id = UserDefaults.standard.string(forKey: "cloud.device") { deviceID = id }
         else { deviceID = UUID().uuidString; UserDefaults.standard.set(deviceID, forKey: "cloud.device") }
+        // A new version may read items an older one skipped: go through everything once more.
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        if UserDefaults.standard.string(forKey: "cloud.sinceVersion") != v {
+            since = 0
+            UserDefaults.standard.set(0, forKey: "cloud.since"); UserDefaults.standard.set(v, forKey: "cloud.sinceVersion")
+        }
         #if os(macOS)
         deviceName = Host.current().localizedName ?? "Mac"
         #else
