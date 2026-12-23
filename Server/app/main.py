@@ -275,13 +275,14 @@ class Hello(BaseModel):
 def hello(h: Hello, request: Request):
     ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "").split(",")[0].strip()
     ts = now()
-    if not db.one("SELECT 1 FROM devices WHERE id=?", (h.id,)):
-        rev["devices"] += 1
-        notify_all(skip=h.id)
+    new = not db.one("SELECT 1 FROM devices WHERE id=?", (h.id,))
     with db.tx() as c:
         c.execute("""INSERT INTO devices(id,name,platform,app_version,first_seen,last_seen,last_ip) VALUES(?,?,?,?,?,?,?)
           ON CONFLICT(id) DO UPDATE SET name=excluded.name, platform=excluded.platform, app_version=excluded.app_version,
           last_seen=excluded.last_seen, last_ip=excluded.last_ip""", (h.id, h.name, h.platform, h.appVersion, ts, ts, ip))
+    if new:
+        rev["devices"] += 1
+        notify_all(skip=h.id)
     return {"time": ts, "version": VERSION, "streamKey": STREAM_KEY, "commands": take_commands(h.id), "devices": devices_list(), "cache": cache_info()}
 
 
