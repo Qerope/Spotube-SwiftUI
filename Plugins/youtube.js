@@ -37,7 +37,9 @@ async function player(id) {
 }
 
 const secs = s => (s || "").split(":").reduce((a, b) => a * 60 + Number(b), 0);
-const norm = s => (s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+// Letters of every script stay; accents and Arabic vowel marks go, and Persian and Arabic spellings of ی and ک count as one.
+const norm = s => (s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f\u064b-\u065f\u0670\u0640\u200c]/g, "")
+  .replace(/[\u064a\u0649]/g, "\u06cc").replace(/\u0643/g, "\u06a9").replace(/[^\p{L}\p{N}\p{M} ]+/gu, " ").replace(/\s+/g, " ").trim();
 // Versions people almost never want unless the Spotify title asks for them.
 const VARIANTS = ["live", "concert", "tour", "instrumental", "karaoke", "cover", "remix", "sped up", "slowed", "reverb", "8d", "nightcore",
   "acoustic", "piano", "lofi", "lo fi", "edit", "extended", "mashup", "reaction", "tutorial", "lesson", "demo", "rehearsal", "session", "unplugged", "version", "mix", "bass boosted", "clean"];
