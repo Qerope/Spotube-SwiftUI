@@ -80,7 +80,14 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
 @MainActor @Observable final class Cloud {
     static let shared = Cloud()
     enum Status: Equatable { case off, connecting, online, offline(String) }
-    struct Config: Codable { var url: String; var token: String }
+    struct Config: Codable {
+        var url: String; var token: String
+        /// "https://host", with the port if there is one; nil when `url` is no web address.
+        var origin: String? {
+            guard let u = URL(string: url), let s = u.scheme?.lowercased(), ["http", "https"].contains(s), let h = u.host()?.lowercased(), !h.isEmpty else { return nil }
+            return "\(s)://\(h)" + (u.port.map { ":\($0)" } ?? "")
+        }
+    }
 
     var url: String { didSet { UserDefaults.standard.set(url, forKey: "cloud.url"); reconnect() } }
     var token: String { didSet { Cloud.saveToken(token); reconnect() } }
@@ -119,6 +126,7 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
         while s.hasSuffix("/") { s.removeLast() }
         return s.hasPrefix("http") ? URL(string: s) : nil
     }
+    var origin: String? { Config(url: url.trimmingCharacters(in: .whitespacesAndNewlines), token: "").origin }
     var otherDevices: [Device] { devices.filter { $0.id != deviceID } }
 
     private init() {

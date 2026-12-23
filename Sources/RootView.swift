@@ -88,6 +88,7 @@ struct RootView: View {
     @Environment(PluginManager.self) var pm
     @Bindable var login = WebLogin.shared
     @State private var newName = ""
+    @State private var pairing: Cloud.Config?   // from a lyd://pair link, until it's confirmed
 
     var body: some View {
         @Bindable var router = router
@@ -127,12 +128,28 @@ struct RootView: View {
                 // lyd://pair?url=…&token=… (from the QR code in Settings on another device)
                 guard u.host() == "pair", let q = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems,
                       let url = q.first(where: { $0.name == "url" })?.value, let token = q.first(where: { $0.name == "token" })?.value else { return }
-                Cloud.shared.url = url; Cloud.shared.token = token
-                PluginStorage.setup()
-                router.flash("Connected to your server")
+                // Any web page can open this link, and the server gets the Spotify login and the library.
+                let c = Cloud.Config(url: url, token: token)
+                if c.origin == nil { router.flash("That link has no server address") }
+                else if c.origin == Cloud.shared.origin { connect(c) }
+                else {
+                    let covered = router.showFull   // an alert can't open under the full-screen player
+                    router.showFull = false
+                    Task { if covered { try? await Task.sleep(for: .seconds(0.6)) }; pairing = c }
+                }
+            }
+            .alert("Connect to \(pairing?.origin ?? "")?", isPresented: Binding(get: { pairing != nil }, set: { if !$0 { pairing = nil } }), presenting: pairing) { c in
+                Button("Connect") { connect(c) }
+                Button("Cancel", role: .cancel) {}
             }
             .task { await Library.shared.refreshSpotify() }
             .task { await DebugRoute.run(router) }
+    }
+
+    private func connect(_ c: Cloud.Config) {
+        Cloud.shared.url = c.url; Cloud.shared.token = c.token
+        PluginStorage.setup()
+        router.flash("Connected to your server")
     }
 
     @ViewBuilder var content: some View {
