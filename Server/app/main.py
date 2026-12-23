@@ -592,6 +592,16 @@ def evict(keep: str = ""):
         log.info("evicted %s (%d bytes)", r["video_id"], r["bytes"])
 
 
+def keep_cookies(jar: Path, at: int, code: Optional[int]):
+    """Cookies YouTube renewed during a run that worked replace the file, unless a newer sign-in arrived meanwhile."""
+    try:
+        if code == 0 and jar.stat().st_size and COOKIES.stat().st_mtime_ns == at:
+            shutil.move(jar, COOKIES)
+    except OSError:
+        pass
+    jar.unlink(missing_ok=True)
+
+
 async def _download(vid: str) -> Path:
     """Server yt-dlp first; when YouTube refuses the server (datacenter IPs get bot-checked), any online
     Mac helper fetches the song and uploads it. While blocked, helpers are asked first to save the wait."""
@@ -601,7 +611,15 @@ async def _download(vid: str) -> Path:
         fetched_by[vid] = "helper"
         return dst
     proxy = await asyncio.to_thread(pick_proxy)
-    extra = (["--proxy", proxy] if proxy else []) + (["--cookies", str(COOKIES)] if COOKIES.exists() else [])
+    # yt-dlp rewrites its cookies file when it ends: each run gets a copy, or two at once read a half-written one
+    jar, jar_at = CACHE / f"{vid}.dl.cookies", 0
+    try:
+        jar_at = COOKIES.stat().st_mtime_ns
+        jar.touch(0o600)
+        shutil.copyfile(COOKIES, jar)
+    except OSError:
+        jar.unlink(missing_ok=True)
+    extra = (["--proxy", proxy] if proxy else []) + (["--cookies", str(jar)] if jar.exists() else [])
     p = await asyncio.create_subprocess_exec(
         YTDLP, "-q", "--no-warnings", "--no-playlist", "--no-part", "--force-overwrites", "-N", "4", *extra,
         "-f", "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]", "--ppa", "FixupM4a:-movflags +faststart",
@@ -612,6 +630,8 @@ async def _download(vid: str) -> Path:
     except asyncio.TimeoutError:
         p.kill()
         err = b"ERROR: yt-dlp timed out"
+    finally:
+        keep_cookies(jar, jar_at, p.returncode)
     if p.returncode != 0 or not tmp.exists():
         msg = [l for l in err.decode(errors="replace").splitlines() if "ERROR" in l]
         tmp.unlink(missing_ok=True)
