@@ -221,6 +221,7 @@ extension Data {
             }
             try? FileManager.default.removeItem(at: dst)
             try FileManager.default.moveItem(at: tmp, to: dst)
+            AudioCache.trim()
             return dst
         }
         inflight[id] = task
