@@ -85,7 +85,7 @@ function score(t, v) {
   const missing = words.filter(w => !got.includes(w)).length;
   s += words.length ? (missing / words.length) * 50 : 0;
   if (artists.some(a => chan.includes(a) || got.includes(a))) s -= 15; else s += 25;
-  if (/ - topic$/.test(chan) || v.music) s -= 10;  // official audio
+  if (/ topic$/.test(chan) || v.music) s -= 10;  // official audio
   return s;
 }
 
