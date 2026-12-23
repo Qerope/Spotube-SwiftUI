@@ -2,7 +2,7 @@
 Description=Nightly check for a new yt-dlp
 
 [Timer]
-OnCalendar=*-*-* 04:30
+OnCalendar=*-*-* 05:00
 RandomizedDelaySec=30min
 Persistent=true
 
