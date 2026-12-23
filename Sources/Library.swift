@@ -29,6 +29,7 @@ struct Playlist: Codable, Identifiable, Hashable {
     var refreshing = false
     var spotifyError: String?
     @ObservationIgnored private var stamps: [String: Int64]
+    @ObservationIgnored private var unsaved = false
 
     private init() {
         let l = Store.load(Local.self, "library") ?? Local()
@@ -36,9 +37,10 @@ struct Playlist: Codable, Identifiable, Hashable {
         let s = Store.load(SpotifyCache.self, "spotify-library") ?? SpotifyCache()
         spotifyPlaylists = s.playlists; spotifyAlbums = s.albums; spotifyArtists = s.artists
         for kind in ["like", "playlist", "saved"] { Cloud.shared.handlers[kind] = { [weak self] in self?.apply($0) } }
+        Cloud.shared.onApplied.append { [weak self] in if self?.unsaved == true { self?.persist() } }
     }
 
-    private func persist() { Store.save(Local(likes: likes, playlists: playlists, saved: saved, stamps: stamps), "library") }
+    private func persist() { unsaved = false; Store.save(Local(likes: likes, playlists: playlists, saved: saved, stamps: stamps), "library") }
 
     private func push<T: Encodable>(_ kind: String, _ key: String, _ v: T?) {
         let ts = max(nowMs(), (stamps["\(kind)/\(key)"] ?? 0) + 1)
@@ -59,7 +61,7 @@ struct Playlist: Codable, Identifiable, Hashable {
             }
         } catch { NSLog("[Library] can't read %@", k); return }
         stamps[k] = ch.updatedAt
-        persist()
+        unsaved = true   // saved once per batch: the file holds the whole library
     }
 
     // MARK: Favourites

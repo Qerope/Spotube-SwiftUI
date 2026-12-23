@@ -108,6 +108,7 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
     #endif
 
     @ObservationIgnored var handlers: [String: (Change) -> Void] = [:]
+    @ObservationIgnored var onApplied: [() -> Void] = []   // after a batch of changes went to the handlers
     @ObservationIgnored var onCommand: ((String, [String: String]) -> Void)?
     private var outbox: [Change] = Store.load([Change].self, "outbox") ?? []
     private var events: [PlayEvent] = Store.load([PlayEvent].self, "events") ?? []
@@ -294,6 +295,7 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
         for ch in r.changes where !outbox.contains(where: { $0.kind == ch.kind && $0.key == ch.key && $0.updatedAt > ch.updatedAt }) {
             handlers[ch.kind]?(ch)
         }
+        onApplied.forEach { $0() }
         if since == from { since = r.seq; UserDefaults.standard.set(since, forKey: "cloud.since") }   // else Resync was pressed meanwhile
     }
 
