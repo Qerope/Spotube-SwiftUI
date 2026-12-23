@@ -22,10 +22,13 @@ import WebKit
             if let b = o["body"] as? String { r.httpBody = Data(b.utf8) }
             if r.value(forHTTPHeaderField: "Cookie") != nil { r.httpShouldHandleCookies = false }
             URLSession.shared.dataTask(with: r) { d, resp, err in
-                let s = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                let h = resp as? HTTPURLResponse, s = h?.statusCode ?? 0, retry = h?.value(forHTTPHeaderField: "Retry-After") ?? ""
                 let body = d.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-                DispatchQueue.main.async { cb.call(withArguments: [s, body, err?.localizedDescription ?? NSNull()]) }
+                DispatchQueue.main.async { cb.call(withArguments: [s, body, err?.localizedDescription ?? NSNull(), retry]) }
             }.resume()
+        }
+        let sleep: @convention(block) (Double, JSValue) -> Void = { ms, cb in
+            DispatchQueue.main.asyncAfter(deadline: .now() + ms / 1000) { cb.call(withArguments: []) }
         }
         let pid = file.deletingPathExtension().lastPathComponent
         let get: @convention(block) (String) -> Any = { PluginStorage.get(pid, $0) ?? NSNull() }
@@ -67,12 +70,14 @@ import WebKit
         ctx.setObject(srvAudio, forKeyedSubscript: "__srvAudio" as NSString)
         ctx.setObject(hmac, forKeyedSubscript: "__hmac" as NSString)
         ctx.setObject(cookie, forKeyedSubscript: "__cookie" as NSString)
+        ctx.setObject(sleep, forKeyedSubscript: "__sleep" as NSString)
         ctx.setObject(fetch, forKeyedSubscript: "__fetch" as NSString)
         ctx.setObject(get, forKeyedSubscript: "__lsGet" as NSString)
         ctx.setObject(set, forKeyedSubscript: "__lsSet" as NSString)
         ctx.evaluateScript("""
         globalThis.console={log:(...a)=>{}};
-        globalThis.fetch=(u,o={})=>new Promise((res,rej)=>__fetch(String(u),JSON.stringify(o),(s,b,e)=>e?rej(new Error(e)):res({status:s,ok:s<400,text:async()=>b,json:async()=>JSON.parse(b)})));
+        globalThis.fetch=(u,o={})=>new Promise((res,rej)=>__fetch(String(u),JSON.stringify(o),(s,b,e,ra)=>e?rej(new Error(e)):res({status:s,ok:s<400,retryAfter:Number(ra)||0,text:async()=>b,json:async()=>JSON.parse(b)})));
+        globalThis.sleep=ms=>new Promise(r=>__sleep(ms,()=>r()));
         globalThis.localStorage={getItem:k=>__lsGet(k),setItem:(k,v)=>__lsSet(k,String(v)),removeItem:k=>__lsSet(k,"")};
         globalThis.ytdlp=typeof __ytdlp==="function"?{audio:u=>new Promise((res,rej)=>__ytdlp(String(u),(v,e)=>e?rej(new Error(e)):res(v)))}:null;
         globalThis.crypto={hmac:(a,kHex,dHex)=>__hmac(a,kHex,dHex)};

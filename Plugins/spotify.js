@@ -46,13 +46,18 @@ async function token() {
   }
   throw new Error("Spotify token request failed (sp_dc expired? log in again)");
 }
-async function gql(op, variables) {
+async function gql(op, variables, tries = 3) {
   const r = await fetch(GQL, {
     method: "POST",
     headers: { Authorization: "Bearer " + await token(), "Content-Type": "application/json", Accept: "application/json",
       "app-platform": "WebPlayer", "User-Agent": UA, Cookie: "sp_dc=" + localStorage.getItem("sp_dc") },
     body: JSON.stringify({ variables, operationName: op, extensions: { persistedQuery: { version: 1, sha256Hash: Q[op] } } }),
   });
+  // Asked too often, or a hiccup: a long list is hundreds of requests, and one that fails would lose all of it.
+  if ((r.status === 429 || r.status >= 500) && tries > 1 && (r.retryAfter || 0) <= 30) {
+    await sleep((r.retryAfter || 4 - tries) * 1000);
+    return gql(op, variables, tries - 1);
+  }
   const body = await r.text();
   if (r.status === 401) localStorage.removeItem("tok");
   if (!r.ok) throw new Error(`Spotify ${op}: HTTP ${r.status} ${body.slice(0, 120)}`);

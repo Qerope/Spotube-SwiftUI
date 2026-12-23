@@ -52,7 +52,7 @@ A plugin is one `.js` file defining `const plugin = { name, version, author, abi
 - **audio**: `stream(track)` → playable URL, or `{url, headers?, key?}` (`key` = cache key); optional `matched`, `candidates`, `choose`, `rematch`
 - **authentication**: `login()`, `logout()`
 - Track: `{id,title,artist,album?,art?,duration?(s),extra?:{string:string}}`
-- Host globals: `fetch(url,{method,headers,body})`, `localStorage`, `crypto.hmac(algo,keyHex,dataHex)`, `webview.cookie(url,name)`, `ytdlp.audio(youtubeUrl)` → cached file URL (macOS), `server.available()` / `server.audio(videoId)` → `{url, key}`
+- Host globals: `fetch(url,{method,headers,body})` (the response has `retryAfter`, in seconds), `sleep(ms)`, `localStorage`, `crypto.hmac(algo,keyHex,dataHex)`, `webview.cookie(url,name)`, `ytdlp.audio(youtubeUrl)` → cached file URL (macOS), `server.available()` / `server.audio(videoId)` → `{url, key}`
 
 Spotube 6's own `.smplug` plugins are Kotlin/Zipline (QuickJS bytecode) and can't be loaded directly; the bundled JS ports cover the same features.
 

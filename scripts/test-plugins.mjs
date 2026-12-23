@@ -7,8 +7,9 @@ const load = (f, names, env) => new Function(...Object.keys(env), readFileSync(n
 // Spotify: every page is read, whatever else is in the list
 store.tok = JSON.stringify({ t: "x", exp: Date.now() + 1e9 }); store.sp_dc = "x";
 const songs = n => Array.from({ length: n }, (_, i) => ({ uri: i % 60 === 40 ? "spotify:local:x" + i : "spotify:track:t" + i, name: "n" + i }));
-let calls = 0, all = songs(2505), count = true;
-const sp = load("spotify.js", "", { localStorage: ls, crypto: null, webview: null, fetch: async (u, o) => {
+let calls = 0, all = songs(2505), count = true, busy = [], slept = [];
+const sp = load("spotify.js", "", { sleep: async ms => slept.push(ms), localStorage: ls, crypto: null, webview: null, fetch: async (u, o) => {
+  if (busy.length) return { ok: false, text: async () => "no", ...busy.shift() };
   calls++; const { operationName: op, variables: v } = JSON.parse(o.body), cut = l => ({ items: l.slice(v.offset, v.offset + v.limit), ...(count && { totalCount: l.length }) });
   const data = op === "fetchPlaylist" ? { playlistV2: { name: "P", images: { items: [{ sources: [] }] }, content: cut(all) } }
     : op === "fetchLibraryTracks" ? { me: { library: { tracks: cut(all) } } }
@@ -20,6 +21,9 @@ assert.deepEqual(ids, all.filter(x => x.uri.includes("track")).map(x => x.uri.sp
 assert.equal((await sp.details("liked")).tracks.length, ids.length);
 assert.equal((await sp.library()).length, 121);
 calls = 0; assert.ok((await sp.home()).length > 90); assert.equal(calls, 2, "Home doesn't read the whole library");
+busy = [{ status: 429, retryAfter: 7 }, { status: 502 }]; assert.equal((await sp.details("liked")).tracks.length, ids.length, "asked too often: the page is read later");
+assert.deepEqual(slept, [7000, 2000]);
+busy = [1, 2, 3].map(() => ({ status: 500 })); await assert.rejects(sp.home(), /HTTP 500/); busy = [{ status: 429, retryAfter: 3600 }]; await assert.rejects(sp.home(), /HTTP 429/); slept = [];
 count = false; all = songs(30); assert.equal((await sp.details("spotify:playlist:p")).tracks.length, 30, "no count: a short page is the last");
 
 // YouTube: scores, and which matches are kept
