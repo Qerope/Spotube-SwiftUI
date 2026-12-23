@@ -550,7 +550,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         guard let s = d.state, s.current != nil else { return }
         original = s.queue; queue = s.queue; index = s.index; context = s.context
         if shuffle { shuffle = false }
-        load(at: s.position + (s.playing ? Double(nowMs() - s.at) / 1000 : 0))
+        load(at: s.position(at: nowMs()))
         Cloud.shared.command(d.id, "pause")
     }
 
@@ -619,7 +619,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                 guard let self, let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
                 if type == .began {
                     self.interrupted = self.playing || (self.loading && !self.hold)
-                    self.hold = true; self.playing = false; self.nowPlaying()
+                    self.hold = true; self.playing = false; self.nowPlaying(); self.save(); self.publish(force: true)
                 } else if self.interrupted, let o = n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt, AVAudioSession.InterruptionOptions(rawValue: o).contains(.shouldResume) {
                     try? AVAudioSession.sharedInstance().setActive(true); self.resume()
                 }

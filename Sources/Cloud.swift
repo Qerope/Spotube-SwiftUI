@@ -53,6 +53,12 @@ struct PlayEvent: Codable {
 struct RemoteState: Codable, Hashable {
     var queue: [Track]; var index: Int; var position: Double; var playing: Bool; var context: PlayContext?; var at: Int64
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
+    /// A playing device reports every 30 s; one that went quiet (lid closed, app gone) isn't playing any more.
+    func live(at now: Int64 = nowMs()) -> Bool { playing && now - at < 90_000 }
+    func position(at now: Int64) -> Double {
+        let p = position + (live(at: now) ? Double(max(0, now - at)) / 1000 : 0)
+        return p < current?.duration ?? .infinity ? p : position
+    }
 }
 
 struct Device: Codable, Identifiable, Hashable {

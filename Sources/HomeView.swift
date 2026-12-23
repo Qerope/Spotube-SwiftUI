@@ -181,7 +181,7 @@ struct HandoffCard: View {
             HStack(spacing: 14) {
                 Art(url: t.art, size: 64, key: t.album ?? t.id)
                 VStack(alignment: .leading, spacing: 3) {
-                    LPLabel(s.playing ? "Playing on \(d.name ?? "another device")" : "Continue from \(d.name ?? "another device")")
+                    LPLabel(s.live() ? "Playing on \(d.name ?? "another device")" : "Continue from \(d.name ?? "another device")")
                     Text(t.title).font(LP.display(19, .bold)).lineLimit(1)
                     Text("\(t.artist) · \(s.position.mmss)").font(LP.serif(15)).foregroundStyle(LP.ink2).lineLimit(1)
                 }

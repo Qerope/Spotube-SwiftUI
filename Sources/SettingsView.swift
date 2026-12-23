@@ -69,7 +69,7 @@ struct SettingsView: View {
                             Image(systemName: d.icon).frame(width: 24)
                             VStack(alignment: .leading) {
                                 Text(d.name ?? d.id) + Text(d.id == cloud.deviceID ? "  (this device)" : "").foregroundStyle(.secondary)
-                                if let s = d.state, let t = s.current { Text("\(s.playing ? "Playing" : "Paused"): \(t.title) — \(t.artist)").font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                                if let s = d.state, let t = s.current { Text("\(s.live() ? "Playing" : "Paused"): \(t.title) — \(t.artist)").font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                             }
                             Spacer()
                             if let l = d.lastSeen { Text(Date(timeIntervalSince1970: Double(l) / 1000).formatted(.relative(presentation: .named))).font(.caption).foregroundStyle(.secondary) }
