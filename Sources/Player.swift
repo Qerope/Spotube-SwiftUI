@@ -430,7 +430,10 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     /// Change the YouTube upload used for a track ("Wrong song" / "Choose Version") and replay if it's playing.
     func reloadAudio(for t: Track) {
         ready[t.id] = nil
+        let downloaded = Downloads.shared.file(for: t.id) != nil
+        if downloaded { Downloads.shared.remove([t.id]) }
         if current?.id == t.id { resumeAt = nil; load() }
+        if downloaded { Downloads.shared.download([t]) }
     }
 
     // MARK: Listening history + events
