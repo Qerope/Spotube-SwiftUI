@@ -218,9 +218,10 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         queue.removeSubrange((index + 1)...); original = queue; save()
     }
     func move(from: IndexSet, to: Int) {
-        let cur = current
+        var order = Array(queue.indices)   // the same song can be in the queue twice
+        order.move(fromOffsets: from, toOffset: to)
         queue.move(fromOffsets: from, toOffset: to)
-        if let cur, let i = queue.firstIndex(of: cur) { index = i }
+        index = order.firstIndex(of: index) ?? index
         save()
     }
     func cycleRepeat() { repeatMode = RepeatMode.allCases[(RepeatMode.allCases.firstIndex(of: repeatMode)! + 1) % 3] }
@@ -262,7 +263,10 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
             var rest = queue; rest.remove(at: index)
             queue = [cur] + rest.shuffled(); index = 0
         } else if !original.isEmpty {
-            queue = original; index = queue.firstIndex(of: cur) ?? 0
+            let played = queue[..<index].filter { $0 == cur }.count   // in the queue twice: the second time stays the second
+            queue = original
+            let at = queue.indices.filter { queue[$0] == cur }
+            index = at.isEmpty ? 0 : at[min(played, at.count - 1)]
         }
         save(); prefetch(); updateRemoteModes()
     }
