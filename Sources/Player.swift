@@ -57,8 +57,12 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     private struct Resolved { var url: URL; var note: String?; var key: String?; var source: String }
     private var ready: [String: Resolved] = [:]
     private var resolving: [String: Task<Resolved, Error>] = [:]
-    private struct Session { var uid = UUID().uuidString; var track: Track; var started = Date(); var listened = 0.0; var source: String; var context: PlayContext? }
+    /// `whole` is false for a preview, which is never a complete listen.
+    private struct Session: Codable {
+        var uid = UUID().uuidString; var track: Track; var started = Date(); var listened = 0.0; var source: String; var context: PlayContext?; var whole = true
+    }
     private var session: Session?
+    private var preview = false   // 30 seconds of the current song instead of all of it
     private var lastTick = Date()
 
     private init() {
@@ -416,19 +420,27 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
 
     // MARK: Listening history + events
 
+    private func startSession() {
+        if let t = current { session = Session(track: t, source: source ?? "", context: context, whole: !preview) }
+    }
     private func finishSession(completed: Bool) {
         guard let s = session else { return }
         session = nil
         guard s.listened >= 3 else { return }
         let d = s.track.duration ?? duration ?? 0
-        Cloud.shared.log(PlayEvent(track: s.track, startedAt: Int64(s.started.timeIntervalSince1970 * 1000), endedAt: nowMs(),
-                                   listened: s.listened, duration: d, completed: completed,
-                                   skipped: !completed && s.listened < min(30, max(d * 0.5, 10)), source: s.source,
+        log(s, completed: completed && s.whole, skipped: !completed && s.whole && s.listened < min(30, max(d * 0.5, 10)), ended: .now, duration: d)
+    }
+    /// The session's id goes along, so the server keeps one of a listen that was sent twice.
+    private func log(_ s: Session, completed: Bool, skipped: Bool, ended: Date, duration: Double? = nil) {
+        guard s.listened >= 3 else { return }
+        Cloud.shared.log(PlayEvent(uid: s.uid, track: s.track, startedAt: Int64(s.started.timeIntervalSince1970 * 1000), endedAt: Int64(ended.timeIntervalSince1970 * 1000),
+                                   listened: s.listened, duration: duration ?? s.track.duration ?? 0, completed: completed, skipped: skipped, source: s.source,
                                    contextId: s.context?.id ?? "", contextTitle: s.context?.title ?? "", contextArt: s.context?.art ?? "",
                                    shuffle: shuffle, repeat: repeatMode.rawValue, autoplay: autoplay))
     }
-    /// Call when the app is about to quit / go to background so the current listen is recorded.
-    func flush() { finishSession(completed: false); if playing, let t = current { session = Session(track: t, source: source ?? "", context: context) }; save() }
+    /// Call when the app is about to quit / go to background: the current listen is saved, and logged at the next start
+    /// if the app doesn't come back to finish it.
+    func flush() { save() }
 
     private func remember(_ t: Track) {
         history.removeAll { $0.id == t.id }
@@ -463,11 +475,12 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     private struct State: Codable {
         var queue: [Track]; var original: [Track]; var index: Int; var progress: Double
         var shuffle: Bool; var repeatMode: RepeatMode; var autoplay: Bool; var volume: Float; var context: PlayContext?
+        var session: Session?
     }
     private func save() {
         guard !restoring else { return }
         Store.save(State(queue: queue, original: original, index: index, progress: progress, shuffle: shuffle,
-                         repeatMode: repeatMode, autoplay: autoplay, volume: volume, context: context), "player")
+                         repeatMode: repeatMode, autoplay: autoplay, volume: volume, context: context, session: session), "player")
     }
     private func restore() {
         guard let s = Store.load(State.self, "player") else { return }
@@ -475,6 +488,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
         queue = s.queue; original = s.original; index = s.index; shuffle = s.shuffle
         repeatMode = s.repeatMode; autoplay = s.autoplay; volume = s.volume; context = s.context
         progress = s.progress; resumeAt = s.progress > 1 ? s.progress : nil
+        if let l = s.session { log(l, completed: false, skipped: false, ended: l.started.addingTimeInterval(l.listened)) }   // playing when the app was closed
     }
 
     // MARK: System integration (Now Playing, lock screen, CarPlay, AirPods, media keys)
