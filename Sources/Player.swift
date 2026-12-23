@@ -641,7 +641,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
     }
     #endif
 
-    private var artworkFor: String?
+    var artworkFor: String?   // whose artwork the lock screen has; a video clears it
     func nowPlaying() {
         #if os(iOS)
         NowPlayingSurface.shared.update(track: current, playing: playing || loading, position: progress, duration: duration ?? current?.duration ?? 0,

@@ -161,15 +161,16 @@ import MediaPlayer
         current = nil; stream = nil; segments = []
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
+        if Player.remote != nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }   // music may have it back already
         Player.remote = nil; Player.onMusicStart = nil
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         #endif
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
     /// The video owns the lock screen controls while it plays; music starting pauses it and takes them back.
     private func takeControls() {
+        Player.shared.artworkFor = nil
         Player.remote = { [weak self] cmd in self?.remote(cmd) ?? false }
         Player.onMusicStart = { [weak self] in
             self?.player.pause(); Player.remote = nil; Player.onMusicStart = nil
