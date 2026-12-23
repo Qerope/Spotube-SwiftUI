@@ -942,13 +942,16 @@ async def upload(vid: str, request: Request):
         return {"stored": False, "reason": "exists"}
     tmp = CACHE / f"{vid}.up{secrets.token_hex(4)}.m4a"
     size = 0
-    with open(tmp, "wb") as f:
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > 80_000_000:
-                f.close(); tmp.unlink(missing_ok=True)
-                raise HTTPException(413, "too large")
-            f.write(chunk)
+    try:
+        with open(tmp, "wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > 80_000_000:
+                    raise HTTPException(413, "too large")
+                f.write(chunk)
+    except BaseException:   # also a Mac that went to sleep halfway
+        tmp.unlink(missing_ok=True)
+        raise
     with open(tmp, "rb") as f:
         head = f.read(12)
     if size < 10_000 or head[4:8] != b"ftyp":
