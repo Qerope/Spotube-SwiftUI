@@ -98,31 +98,41 @@ const albumC = x => ({ id: x.uri, title: x.name, kind: (x.type || "album").toLow
 const artistC = x => ({ id: x.uri, title: nameOf(x), subtitle: "Artist", kind: "artist", art: art(x) });
 const playlistC = p => ({ id: p.uri, title: p.name, kind: "playlist", subtitle: p.ownerV2?.data?.name ? "Playlist · " + p.ownerV2.data.name : "Playlist",
   art: art(p), color: color(p) });
-async function paged(op, vars, limit, album, max = 1000) {
-  const out = [];
-  for (let offset = 0; offset < max; offset += limit) {
-    const page = walk(await gql(op, { ...vars, offset, limit }), "spotify:track:");
-    out.push(...page.map(d => track(d, album)));
-    if (page.length < limit) break;
+// Spotify's own list in a response: the outermost { items, totalCount }.
+function listOf(x) {
+  for (let level = [x || {}]; level.length;) {
+    const l = level.find(o => Array.isArray(o.items) && typeof o.totalCount === "number");
+    if (l) return l;
+    level = level.flatMap(o => (Array.isArray(o) ? o : Object.values(o)).filter(v => v && typeof v === "object"));
   }
-  return out;
 }
-async function libraryOf(filter, pre, map) {
-  const out = [];
-  for (let offset = 0; offset < 1000; offset += 50) {
-    const r = await gql("libraryV3", { filters: [filter], order: null, textFilter: "", features: [], limit: 50, offset, flatten: true,
-      expandedFolders: [], folderUri: null, includeFoldersWhenFlattening: true });
-    const page = walk(r.data?.me?.libraryV3?.items || r, pre);
-    out.push(...page.map(map));
-    if (page.length < 50) break;
+// All pages, in order: get(offset) → { raw, list }. The end comes from Spotify's count, not from how many entries we
+// could use: local files, podcasts and removed songs make a page look short. No count: a short page ends it.
+async function pages(get, limit, max = 10000) {
+  const first = await get(0), out = [first.list], total = listOf(first.raw)?.totalCount;
+  if (total !== undefined) {
+    const rest = [];
+    for (let o = limit; o < Math.min(total, max); o += limit) rest.push(o);
+    while (rest.length) out.push(...(await Promise.all(rest.splice(0, 4).map(get))).map(p => p.list));
+  } else {
+    for (let o = limit; o < max && out[out.length - 1].length >= limit; o += limit) out.push((await get(o)).list);
   }
-  return out;
+  return out.flat();
 }
+const paged = (op, vars, limit, album, max) => pages(async offset => {
+  const raw = (await gql(op, { ...vars, offset, limit })).data;
+  return { raw, list: walk(raw, "spotify:track:").map(d => track(d, album)) };
+}, limit, max);
+const libraryOf = (filter, pre, map) => pages(async offset => {
+  const r = await gql("libraryV3", { filters: [filter], order: null, textFilter: "", features: [], limit: 50, offset, flatten: true,
+    expandedFolders: [], folderUri: null, includeFoldersWhenFlattening: true });
+  return { raw: r.data?.me?.libraryV3, list: walk(r.data?.me?.libraryV3?.items || r, pre).map(map) };
+}, 50);
 const searchVars = (q, limit) => ({ searchTerm: q, offset: 0, limit, numberOfTopResults: 10, includeAudiobooks: false, includePreReleases: false,
   includeLocalConcertsField: false, includeArtistHasConcertsField: false, includeAuthors: false });
 
 const plugin = {
-  name: "Spotify", version: "2.1.0", author: "spotube-lite (port of Sonic Liberation)", abilities: ["metadata", "authentication"],
+  name: "Spotify", version: "2.1.1", author: "spotube-lite (port of Sonic Liberation)", abilities: ["metadata", "authentication"],
   async login() {
     const v = await webview.cookie("https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F", "sp_dc");
     localStorage.setItem("sp_dc", v); localStorage.removeItem("tok");
@@ -155,15 +165,10 @@ const plugin = {
   async artist(id) {
     const [o, albums] = await Promise.all([
       gql("queryArtistOverview", { uri: id, locale: "", preReleaseV2: false }),
-      (async () => {
-        const out = [];
-        for (let offset = 0; offset < 300; offset += 50) {
-          const page = walk((await gql("queryArtistDiscographyAll", { uri: id, offset, limit: 50, order: "DATE_DESC" })).data, "spotify:album:");
-          out.push(...page);
-          if (page.length < 50) break;
-        }
-        return out;
-      })().catch(() => []),
+      pages(async offset => {
+        const raw = (await gql("queryArtistDiscographyAll", { uri: id, offset, limit: 50, order: "DATE_DESC" })).data;
+        return { raw, list: walk(raw, "spotify:album:") };
+      }, 50, 300).catch(() => []),
     ]);
     const a = o.data?.artistUnion || {}, disc = a.discography || {};
     const rel = albums.length ? albums : walk([disc.popularReleasesAlbums, disc.albums, disc.singles, disc.compilations], "spotify:album:");
@@ -211,9 +216,7 @@ const plugin = {
     return mix.filter(x => x.id !== t.id).sort(() => Math.random() - 0.5);
   },
   async library() {
-    const r = await gql("libraryV3", { filters: ["Playlists"], order: null, textFilter: "", features: [], limit: 50, offset: 0, flatten: true, expandedFolders: [], folderUri: null, includeFoldersWhenFlattening: true });
-    return [{ id: "liked", title: "Liked Songs", subtitle: "Spotify", kind: "playlist" },
-      ...walk(r, "spotify:playlist:").map(playlistC)];
+    return [{ id: "liked", title: "Liked Songs", subtitle: "Spotify", kind: "playlist" }, ...await libraryOf("Playlists", "spotify:playlist:", playlistC)];
   },
   async libraryAlbums() { return libraryOf("Albums", "spotify:album:", albumC); },
   async libraryArtists() { return libraryOf("Artists", "spotify:artist:", artistC); },
@@ -222,32 +225,28 @@ const plugin = {
     if (id === "liked") return { id, title: "Liked Songs", subtitle: "Spotify", kind: "playlist", tracks: await paged("fetchLibraryTracks", {}, 50) };
     if (id.startsWith("spotify:artist:")) { const a = await this.artist(id); return { id, title: a.name, kind: "artist", art: a.art, tracks: a.tracks }; }
     if (id.startsWith("spotify:album:")) {
-      const out = []; let album = null;
-      for (let offset = 0; offset < 500; offset += 50) {
+      let album = null;
+      const out = await pages(async offset => {
         const u = (await gql("getAlbum", { uri: id, locale: "", offset, limit: 50 })).data?.albumUnion || {};
         album = album || u;
-        const page = walk(u.tracksV2 || u.tracks || {}, "spotify:track:");
-        out.push(...page.map(d => track(d, album)));
-        if (page.length < 50) break;
-      }
+        return { raw: u.tracksV2 || u.tracks || {}, list: walk(u.tracksV2 || u.tracks || {}, "spotify:track:").map(d => track(d, album)) };
+      }, 50);
       const a = album || {};
       return { id, title: a.name, kind: (a.type || "album").toLowerCase(), art: art(a), color: color(a),
         subtitle: names(a.artists), artistId: a.artists?.items?.[0]?.uri, year: a.date?.isoString?.slice(0, 4),
         label: a.label, copyright: (a.copyright?.items || []).map(c => c.text).join(" · "), tracks: out,
         more: walk(a.moreAlbumsByArtist || {}, "spotify:album:").filter(x => x.uri !== id).map(albumC) };
     }
-    const out = []; let meta = null;
-    for (let offset = 0; offset < 2000; offset += 100) {
+    let meta = null;
+    const out = await pages(async offset => {
       const r = await gql("fetchPlaylist", { uri: id, offset, limit: 100, enableWatchFeedEntrypoint: false });
       meta = meta || r.data?.playlistV2;
-      const page = walk(r.data?.playlistV2?.content || r, "spotify:track:");
-      out.push(...page.map(d => track(d)));
-      if (page.length < 100) break;
-    }
+      return { raw: r.data?.playlistV2?.content || {}, list: walk(r.data?.playlistV2?.content || r, "spotify:track:").map(d => track(d)) };
+    }, 100);
     const p = meta || {};
     return { id, title: p.name, kind: "playlist", art: art(p), color: color(p), subtitle: p.ownerV2?.data?.name,
       description: (p.description || "").replace(/<[^>]+>/g, ""), followers: p.followers, tracks: out };
   },
   async collection(id) { return (await this.details(id)).tracks; },
-  async home() { return (await this.details("liked")).tracks.slice(0, 100); },
+  async home() { return paged("fetchLibraryTracks", {}, 50, undefined, 100); },
 };
