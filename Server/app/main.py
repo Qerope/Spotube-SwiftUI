@@ -31,6 +31,8 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
+import seal
+
 VERSION = os.environ.get("LYD_VERSION") or "1.1.0"   # git describe, baked in by deploy.sh
 STARTED = time.time()
 DATA = Path(os.environ.get("DATA_DIR", "/data"))
@@ -1001,7 +1003,7 @@ async def audio(vid: str, request: Request, d: str = ""):
         db.q("UPDATE cache_files SET last_access=?, hits=hits+1 WHERE video_id=?", (now(), vid))
         db.q("INSERT INTO audio_log(video_id,device_id,at,cache_hit,ms,source) VALUES(?,?,?,?,?,?)",
              (vid, d, now(), int(hit), int((time.time() - t0) * 1000), fetched_by.pop(vid, "cache")))
-    if ACCEL:
+    if ACCEL and not request.scope.get("sealed"):   # nginx would send the plain file
         return Response(headers={"X-Accel-Redirect": f"{ACCEL}{vid}.m4a", "Content-Type": "audio/mp4",
                                  "Cache-Control": "private, max-age=86400"})
     return FileResponse(path, media_type="audio/mp4")
@@ -1293,3 +1295,18 @@ def dashboard(request: Request):
 {sec(6, f"Cached songs · {c['files']}")}<table class=table>{cache_rows}</table>
 <p class="muted small foot">Synced data: {ent}</p>
 </main></body></html>"""
+
+
+def _seal_key() -> bytes:
+    """Lasting: the apps have its public half built in, so a lost key means a new release of each."""
+    p = DATA / "seal.key"
+    try:
+        with open(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+            f.write(secrets.token_bytes(32))
+    except FileExistsError:
+        pass
+    return p.read_bytes()
+
+
+# Last, so it opens sealed requests before anything else here sees them.
+app.add_middleware(seal.Sealed, key=_seal_key())
