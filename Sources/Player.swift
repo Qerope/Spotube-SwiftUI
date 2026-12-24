@@ -412,7 +412,7 @@ enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
                     let r = try await resolve(t, skipping: skip)
                     guard gen == generation else { return }
                     if r.preview, recovering { throw NSError(domain: "audio", code: 3, userInfo: [NSLocalizedDescriptionKey: "The stream stopped"]) }
-                    let item = AVPlayerItem(url: r.url)
+                    let item = AVPlayerItem(asset: SealedAsset.make(r.url))
                     av.replaceCurrentItem(with: item)
                     if let start = seekTo, start > 1, !r.preview { await av.seek(to: .init(seconds: start, preferredTimescale: 600)) }
                     if !hold { av.play() }

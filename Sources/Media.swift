@@ -42,7 +42,7 @@ enum AudioCache {
         let task: Task<URL, Error>
         if let t = inflight[key] { task = t } else {
             task = Task.detached {
-                let (tmp, resp) = try await URLSession.shared.download(from: url)
+                let (tmp, resp) = try await Cloud.session.download(from: url)
                 guard let h = resp as? HTTPURLResponse, (200..<300).contains(h.statusCode) else {
                     throw NSError(domain: "audio", code: 1, userInfo: [NSLocalizedDescriptionKey: "Download HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)"])
                 }

@@ -356,10 +356,12 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
         guard let e: Exists = try? await send("GET", "/v1/audio/\(videoId)/exists", Optional<Int>.none), !e.exists,
               var r = request("PUT", "/v1/audio/\(videoId)", timeout: 120) else { return }
         r.setValue("audio/mp4", forHTTPHeaderField: "Content-Type")
-        _ = try? await URLSession.shared.upload(for: r, fromFile: file)
+        _ = try? await Self.session.upload(for: r, fromFile: file)
     }
 
     // MARK: HTTP
+
+    static let session = SealedSession()
 
     private func request(_ method: String, _ path: String, timeout: TimeInterval) -> URLRequest? {
         guard let base, let u = URL(string: base.absoluteString + path) else { return nil }
@@ -372,7 +374,7 @@ struct HistoryEntry: Codable, Hashable { var track: Track; var at: Int64; var de
     private func send<B: Encodable, T: Decodable>(_ method: String, _ path: String, _ body: B?, timeout: TimeInterval = 20) async throws -> T {
         guard var r = request(method, path, timeout: timeout) else { throw err("Server not configured") }
         if let body { r.httpBody = try JSONEncoder.sync.encode(body); r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        let (d, resp) = try await URLSession.shared.data(for: r)
+        let (d, resp) = try await Self.session.data(for: r)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
             throw err((try? JSONDecoder().decode(ServerError.self, from: d).detail) ?? "Server HTTP \(code)", code)
