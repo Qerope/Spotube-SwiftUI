@@ -11,8 +11,8 @@ enum Seal {
     private static let known: [(at: String, key: String)] = {
         var k = [("qerope.me/pyd", "1gTL3BLwr9TPs6IhI3jZJeGq2f9L/j9dVa494LHONmw="),
                  ("pyd.qerope.me", "1gTL3BLwr9TPs6IhI3jZJeGq2f9L/j9dVa494LHONmw="),
-                 ("qerope.me/spotube", "LYDPUB"),
-                 ("qerope.me/lyd", "LYDPUB")]
+                 ("qerope.me/spotube", "9uUoe78s/F+L5wmvaOBLLKyBBaV6///rkl6ZjUXlGkU="),
+                 ("qerope.me/lyd", "9uUoe78s/F+L5wmvaOBLLKyBBaV6///rkl6ZjUXlGkU=")]
         #if DEBUG
         if let at = UserDefaults.standard.string(forKey: "sealAt"), let key = UserDefaults.standard.string(forKey: "sealKey") { k.append((at, key)) }
         #endif
